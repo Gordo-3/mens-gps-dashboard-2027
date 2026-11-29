@@ -5832,24 +5832,62 @@ function rlTable(ctx,section,rTop,rSub,title,headers,rows,page,highlightLabel,fi
     ${rlFoot(ctx,page)}`);
 }
 
-/* ---- RPE & WELLNESS (sessions as columns) ---- */
-function rlRPE(ctx,sessions,page){
-  const cell=(v)=>v==null?'—':Number(v).toFixed(1);
-  const cols=sessions.map(s=>`<div style="flex:1;display:flex;flex-direction:column;align-items:center;border-left:1px solid rgba(0,0,0,.06)">
-    <div style="background:${RL.band};width:100%;text-align:center;padding:8px 4px;font-family:${RL.FB};font-size:9px;font-weight:600;color:#fff;line-height:1.15;min-height:40px;flex:0 0 40px;display:flex;align-items:center;justify-content:center">${s.label||s.id.replace(/:.*$/,'').trim()}</div>
-    <div style="flex:0 0 100px;display:flex;align-items:center;justify-content:center;width:100%;background:#fff"><span style="font-family:${RL.FD};font-size:34px;color:${RL.ink}">${cell(s.rpe)}</span></div>
-    <div style="flex:0 0 100px;display:flex;align-items:center;justify-content:center;width:100%;background:#faf9f5;border-top:1px solid rgba(0,0,0,.06)"><span style="font-family:${RL.FD};font-size:34px;color:${RL.mut}">${cell(s.wellness)}</span></div></div>`).join('');
-  return rlShell(`${rlMast(ctx,'RPE & WELLNESS',ctx.squad+' · '+ctx.dateRange,'RPE out of 10 · Wellness out of 5')}
-    <div style="flex:1;display:flex;flex-direction:column;padding:18px 28px 10px;min-height:0">
-      <div style="margin-bottom:14px">${rlSecTitle('LOAD & READINESS · BY SESSION')}</div>
-      <div style="flex:1;display:flex;flex-direction:column;justify-content:center;min-height:0">
-        <div style="flex:0 0 auto;display:flex;border:1px solid ${RL.hair};border-radius:10px;overflow:hidden;box-shadow:0 1px 2px rgba(0,0,0,.04)">
-          <div style="width:120px;flex:0 0 120px;display:flex;flex-direction:column;background:${RL.band}">
-            <div style="min-height:40px;flex:0 0 40px"></div>
-            <div style="flex:0 0 100px;display:flex;align-items:center;justify-content:flex-end;padding-right:14px;font-family:${RL.FD};font-size:22px;letter-spacing:.06em;color:${RL.y}">RPE</div>
-            <div style="flex:0 0 100px;display:flex;align-items:center;justify-content:flex-end;padding-right:14px;font-family:${RL.FD};font-size:22px;letter-spacing:.06em;color:#fff;border-top:1px solid rgba(255,255,255,.12)">WELLNESS</div></div>
-          ${cols}</div></div></div>
-    ${rlFoot(ctx,page)}`);
+/* ---- RPE / WELLNESS CARD (weekly Load & Readiness page, Post-Session summary page) ----
+   kind 'rpe' = Session RPE 1-10 (Easy → Maximal), outfield only (GKs left out of the card, kept in the player table, Gordon 29 Nov 2026); 'well' = Wellness 1-5, whole numbers, higher = better (Poor → Great),
+   so it has its own red → green scale. ans = one answer per player, of = players in the session, cmp = comparison line.
+   o = {lo,hi: RPE histogram range · big: number size · pad · maxH,bw: bar height/width · small: tighter text}.
+   Wellness cards also count the low answers (≤2) without naming anyone. (Gordon, 29 Nov 2026.) */
+const RL_WB=[[1.5,'Poor','#cf4a5e','#fff'],[2.5,'Low','#f2b8c0','#6b1f2b'],[3.5,'OK','#e4e2da','#3a3a42'],[4.5,'Good','#bfe3cc','#14532d'],[99,'Great','#1a9d57','#fff']];
+function wellBand(v){if(v==null||isNaN(v))return{t:'—',hex:'#ecebe6',fg:'#9a9aa1'};const b=RL_WB.find(x=>v<x[0]);return{t:b[1],hex:b[2],fg:b[3]};}
+function wellVal(d){const v=nv(d&&d[RPT_COLS.wellness]);return v>0&&v<=5?v:null;}
+function rlRwCmp(v,r,n,none){if(v==null)return'';if(r==null)return none;const up=v>=r;return'avg of '+n+' earlier: <b>'+r.toFixed(1)+'</b> <b style="color:'+(up?RL.ink:RL.loss)+';white-space:nowrap">'+(up?'▲':'▼')+'&nbsp;'+Math.abs((v/r-1)*100).toFixed(0)+'%</b>';}
+function rlRwCard(kind,ans,of,cmp,o){
+  const R=kind==='rpe',v=ans.length?rpeMean(ans):null,band=R?rpeBand:wellBand,b=band(v),cnt={};
+  ans.forEach(x=>{const k=Math.round(x);cnt[k]=(cnt[k]||0)+1;});
+  const lo=R?o.lo:1,hi=R?Math.min(10,o.hi):5,mxC=Math.max(1,...Object.values(cnt)),low=R?0:ans.filter(x=>x<=2).length;
+  let histo='';
+  for(let k=lo;k<=hi;k++){const c=cnt[k]||0;
+    histo+='<div style="flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:3px"><span style="font-family:'+RL.FD+';font-size:'+(o.small?12:14)+'px;line-height:1;color:'+(c?RL.ink:RL.dim)+'">'+c+'</span><div style="width:'+o.bw+'px;max-width:100%;height:'+(c?Math.max(3,Math.round(c/mxC*o.maxH)):1)+'px;background:'+(c?band(k).hex:'rgba(0,0,0,.08)')+';'+(c?'border:1px solid rgba(0,0,0,.1);':'')+'border-radius:3px;box-sizing:border-box"></div><span style="font-size:8.5px;font-weight:700;color:'+RL.mut+'">'+k+'</span></div>';}
+  const wh=R?' outfield':'',answered=(of&&ans.length*2<of?'<b style="color:'+RL.loss+'">Only '+ans.length+' of '+of+wh+' answered</b>':ans.length+' of '+of+wh+' answered')+(low?' · <b style="color:'+RL.loss+';white-space:nowrap">'+low+' low (≤2)</b>':'');
+  return '<div style="flex:1;min-width:0;min-height:0;'+rlCard+';padding:'+o.pad+'px '+(o.pad+3)+'px 8px;display:flex;flex-direction:column;gap:'+(o.small?6:8)+'px">'
+   +'<div style="display:flex;align-items:center;gap:8px"><span style="width:4px;height:'+(o.small?15:18)+'px;background:'+RL.y+';border-radius:1px"></span><span style="font-family:'+RL.FD+';font-size:'+(o.small?16:19)+'px;letter-spacing:.13em;color:'+RL.ink+';white-space:nowrap">'+(R?'SESSION RPE':'WELLNESS')+'</span></div>'
+   +'<div style="display:flex;align-items:baseline;gap:5px;margin-top:2px"><span style="font-family:'+RL.FD+';font-size:'+o.big+'px;line-height:.82;color:'+RL.ink+'">'+(v!=null?v.toFixed(1):'—')+'</span><span style="font-family:'+RL.FD+';font-size:'+Math.round(o.big*.37)+'px;color:'+RL.dim+'">/'+(R?10:5)+'</span>'+(v!=null?'<span style="margin-left:auto;font-size:'+(o.small?8.5:10)+'px;font-weight:700;background:'+b.hex+';color:'+b.fg+';padding:3px 7px;border-radius:3px;white-space:nowrap">'+b.t.toUpperCase()+'</span>':'')+'</div>'
+   +'<div style="font-size:'+(o.small?9.5:11)+'px;color:'+RL.ink2+';line-height:1.45">'+(ans.length?answered+(cmp?'<br>'+cmp:''):'No '+(R?'RPE':'wellness')+' recorded'+(of?' · '+of+' players':''))+'</div>'
+   +'<div style="flex:1;min-height:0;display:flex;gap:3px;align-items:flex-end;padding:4px 0 2px;border-top:1px solid '+RL.hair+';overflow:hidden">'+(ans.length?histo:'<span style="font-size:10px;color:'+RL.dim+';align-self:center">No answers</span>')+'</div></div>';
+}
+/* ---- LOAD & READINESS · RPE & WELLNESS BY SESSION (weekly report, coach + player PDFs) ----
+   S=[{lbl,title,date,isGame,of,r,w,ref:{rpe,rpeN,well,wellN}}], oldest first. One column per session (usually 3-5; the
+   columns share the width, text steps down at 5+): header, RPE card, wellness card. The game header is yellow.
+   Left strip = the week: mean of the session averages, and answers given / asked. Anonymous: no names. (Gordon, 29 Nov 2026.) */
+function rlReady(ctx,S,page){
+  const n=S.length,small=n>=5,spW=small?156:176,gap=small?10:14,colW=Math.floor((1066-spW-gap*n)/Math.max(n,1));
+  let lo=10,hi=1;S.forEach(s=>s.r.forEach(v=>{const k=Math.round(v);lo=Math.min(lo,k);hi=Math.max(hi,k);}));
+  if(lo>hi){lo=4;hi=8;}while(hi-lo<5){if(lo>1)lo--;else hi++;}
+  const o={lo,hi,big:small?44:n===4?54:62,pad:small?10:13,maxH:n>=6?40:small?56:72,small,bw:Math.max(6,Math.min(22,Math.floor((colW-32)/(hi-lo+1))-4))};
+  const wo=Object.assign({},o,{bw:Math.max(8,Math.min(26,Math.floor((colW-32)/5)-6))});
+  const none=s=>s.isGame?'no earlier game of this kind yet':'no earlier session of this kind yet';
+  const cols=S.map(s=>'<div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:8px">'
+    +'<div style="background:'+(s.isGame?RL.y:RL.band)+';border-radius:8px;padding:8px 12px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex:0 0 auto"><div style="min-width:0"><div style="font-family:'+RL.FD+';font-size:'+(small?20:24)+'px;line-height:.95;letter-spacing:.04em;color:'+(s.isGame?'#111':'#f7f6f2')+';white-space:nowrap">'+escA(s.lbl)+'</div><div style="font-size:'+(small?9:10)+'px;font-weight:600;color:'+(s.isGame?'rgba(0,0,0,.6)':'rgba(255,255,255,.55)')+';white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+escA(s.title)+'</div></div><span style="font-size:9.5px;font-weight:700;color:'+(s.isGame?'rgba(0,0,0,.55)':'rgba(255,255,255,.5)')+';white-space:nowrap">'+escA(s.date)+'</span></div>'
+    +rlRwCard('rpe',s.r,s.ofR,rlRwCmp(rpeMean(s.r),s.ref.rpe,s.ref.rpeN,none(s)),o)
+    +rlRwCard('well',s.w,s.of,rlRwCmp(rpeMean(s.w),s.ref.well,s.ref.wellN,none(s)),wo)+'</div>').join('');
+  const ra=S.map(s=>rpeMean(s.r)).filter(v=>v!=null),wa=S.map(s=>rpeMean(s.w)).filter(v=>v!=null);
+  const ansN=S.reduce((t,s)=>t+s.r.length,0),tot=S.reduce((t,s)=>t+s.ofR,0),k='rgba(255,255,255,.5)',line='rgba(255,255,255,.14)';
+  const blk=(l,v,out,b)=>'<div style="padding:12px 0;border-top:1.5px solid '+line+'"><div style="font-size:9px;font-weight:700;letter-spacing:.18em;color:'+k+'">'+l+'</div><div style="display:flex;align-items:baseline;gap:4px;margin-top:5px"><span style="font-family:'+RL.FD+';font-size:44px;line-height:.85;color:#f7f6f2">'+(v!=null?v.toFixed(1):'—')+'</span><span style="font-family:'+RL.FD+';font-size:17px;color:'+k+'">'+out+'</span></div>'+(v!=null?'<div style="margin-top:6px"><span style="font-size:9px;font-weight:700;background:'+b.hex+';color:'+b.fg+';padding:3px 7px;border-radius:3px">'+b.t.toUpperCase()+'</span></div>':'')+'</div>';
+  const raV=rpeMean(ra),waV=rpeMean(wa);
+  const spine='<div style="width:'+spW+'px;flex:0 0 '+spW+'px;background:'+RL.band+';border-radius:10px;padding:16px 16px 12px;display:flex;flex-direction:column;box-sizing:border-box">'
+    +'<div style="font-family:'+RL.FD+';font-size:22px;letter-spacing:.12em;color:'+RL.y+';margin-bottom:10px">THIS WEEK</div>'
+    +blk('AVG SESSION RPE',raV,'/10',rpeBand(raV))+blk('AVG WELLNESS',waV,'/5',wellBand(waV))
+    +'<div style="padding:12px 0;border-top:1.5px solid '+line+'"><div style="font-size:9px;font-weight:700;letter-spacing:.18em;color:'+k+'">RPE ANSWERED</div><div style="font-family:'+RL.FD+';font-size:30px;line-height:.9;color:#f7f6f2;margin-top:5px">'+(tot?Math.round(ansN/tot*100):0)+'%</div><div style="font-size:10px;font-weight:600;color:'+k+'">'+ansN+' of '+tot+' across '+n+' session'+(n===1?'':'s')+'</div></div>'
+    +'<div style="margin-top:auto;font-size:9.5px;line-height:1.45;color:'+k+'">Anonymous. Counts only, no names.</div></div>';
+  const sw=b=>'<span style="display:flex;gap:4px;align-items:center"><span style="width:10px;height:10px;border-radius:2px;background:'+b[2]+';border:1px solid rgba(0,0,0,.1)"></span>'+b[1]+'</span>';
+  const RB=[[0,'Easy',rpeBand(2).hex],[0,'Moderate',rpeBand(4).hex],[0,'Hard',rpeBand(6).hex],[0,'Very hard',rpeBand(8).hex],[0,'Max',rpeBand(9.5).hex]];
+  const leg='<span style="display:flex;gap:18px;font-size:10px;font-weight:600;color:'+RL.mut+'"><span style="display:flex;gap:9px;align-items:center"><b style="color:'+RL.ink+'">RPE</b>'+RB.map(sw).join('')+'</span><span style="display:flex;gap:9px;align-items:center"><b style="color:'+RL.ink+'">WELLNESS</b>'+RL_WB.map(sw).join('')+'</span></span>';
+  return rlShell(rlMast(ctx,'LOAD & READINESS',escA(ctx.squad+' · '+ctx.dateRange),'RPE out of 10, outfield · Wellness out of 5, everyone · anonymous')
+    +'<div style="flex:1;display:flex;flex-direction:column;padding:16px 28px 10px;gap:10px;min-height:0">'
+    +'<div style="display:flex;align-items:center;justify-content:space-between;gap:12px">'+rlSecTitle('RPE & WELLNESS · BY SESSION')+leg+'</div>'
+    +'<div style="flex:1;display:flex;gap:'+gap+'px;min-height:0">'+spine+cols+'</div>'
+    +'<div style="font-size:9.5px;color:'+RL.dim+';text-align:right">Histogram = how many players gave each score · ▲▼ = this session against the average of earlier sessions of the same kind, before this week</div></div>'
+    +rlFoot(ctx,page));
 }
 
 /* ============================ DATA + DRIVER ============================ */
@@ -6073,10 +6111,38 @@ async function generateReport(){
   /* ---- assemble pages ---- */
   const pages=[];
   pages.push(rlTitlePage(ctx));
+  /* RPE & WELLNESS model: the ticked training sessions + the game, oldest first. Each player's first Full Session (Full Game)
+     row of the report's players; RPE 1-10, wellness 1-5, blank or 0 = not answered. Comparison = the mean of earlier
+     sessions' averages of the same kind (session type, or round vs trial/friendly), before this week, as on the team load page. */
+  const rlReadyModel=()=>{
+    const E=RPT_COLS,byEv=new Map();
+    allData.forEach(d=>{const id=d[E.evid];if(!id)return;let a=byEv.get(id);if(!a)byEv.set(id,a=[]);a.push(d);});
+    const firstPer=rows=>{const seen=new Set();return rows.filter(d=>{const n=d[E.player];if(!n||seen.has(n))return false;seen.add(n);return true;});};
+    const fullOf=(rs,g)=>{const f=rs.filter(d=>d[E.split]===(g?'Full Game':'Full Session'));return firstPer(f.length?f:rs);};
+    const ans=rows=>({r:rows.filter(d=>d[E.pos]!=='GK').map(rpeVal).filter(v=>v!=null),w:rows.map(wellVal).filter(v=>v!=null)}); /* RPE: outfield only */
+    const gKey=id=>{const e=EVX.get(id);return e&&e.kind==='round'?'round':'other';};
+    const kindOf=(id,g)=>g?'g:'+gKey(id):'t:'+sessMatchKey(id);
+    const evDate=id=>{const e=EVX.get(id);return(e&&e.date)||(byEv.get(id)||[]).find(d=>d._date)?._date||null;};
+    const weekLo=minD?dayNo(minD)-((minD.getDay()+6)%7):-1e9,refCache=new Map();
+    const refFor=(id,g)=>{const key=kindOf(id,g);if(refCache.has(key))return refCache.get(key);const rr=[],ww=[];
+      byEv.forEach((rs,oid)=>{const e=EVX.get(oid);if(!e||e.day==null||e.day>=weekLo||!!e.isGame!==g||kindOf(oid,g)!==key)return;
+        const mine=rs.filter(d=>g?d['Team Session']===gameSq:rptRow(d));if(!mine.length)return;
+        const a=ans(fullOf(mine,g));if(a.r.length)rr.push(rpeMean(a.r));if(a.w.length)ww.push(rpeMean(a.w));});
+      const out={rpe:rpeMean(rr),rpeN:rr.length,well:rpeMean(ww),wellN:ww.length};refCache.set(key,out);return out;};
+    const DOW=['SUN','MON','TUE','WED','THU','FRI','SAT'];
+    return[...trainIds,gameId].filter(Boolean).map(id=>{
+      const g=id===gameId,rs=(byEv.get(id)||[]).filter(d=>soloOne?d['Squad']===squad:rptRow(d)),full=fullOf(rs,g),a=ans(full),dt=evDate(id),day=dt?DOW[dt.getDay()]:'';
+      let md=null;if(!g&&hasGame){try{md=evMd(id,tsKey(evTs(id)));}catch(e){}}
+      const k=g?'':sessMatchKey(id),opp=g?(((EVX.get(id)||{}).opp)||(id.match(/vs (.+?):/)||[])[1]||'').replace(/\s+FC$/i,''):'';
+      return{id,dt,isGame:g,of:full.length,ofR:full.filter(d=>d[E.pos]!=='GK').length,r:a.r,w:a.w,ref:refFor(id,g),date:dt?dt.getDate()+'/'+(dt.getMonth()+1):'',
+        lbl:g?'MD'+(day?' · '+day:''):(md&&md!=='MD'?md+(day?' · '+day:''):(day||'TRAINING')),
+        title:g?(gKey(id)==='round'?'Game':'Trial / friendly')+(opp?' · vs '+opp:''):(k==='training'?id.replace(/:.*$/,'').trim():sessMatchLabel(k))};
+    }).filter(s=>s.of).sort((a,b)=>(a.dt||0)-(b.dt||0));
+  };
   /* session name with its match-day label in front, e.g. "MD-2 · MYL 16 Tactical" (training sessions only) */
   const rlMdLbl=id=>{let m=null;try{m=evMd(id,tsKey(evTs(id)));}catch(e){}const nm=id.replace(/:.*$/,'').trim();return(m&&m!=='MD'?m+' · ':'')+nm;};
-  const sessions=[...trainIds,gameId].filter(Boolean).map(id=>{const rows=allData.filter(d=>d[RPT_COLS.evid]===id&&(soloOne?d['Squad']===squad:rptRow(d)));return{id,label:rlMdLbl(id),rpe:rlAvg(rows,RPT_COLS.rpe),wellness:rlAvg(rows,RPT_COLS.wellness),date:allData.find(d=>d[RPT_COLS.evid]===id)?._date};}).sort((a,b)=>(a.date||0)-(b.date||0));
-  if(sessions.length) pages.push(rlRPE(ctx,sessions,'Page '+(pages.length+1)));
+  const readyS=rlReadyModel();
+  if(readyS.length) pages.push(rlReady(ctx,readyS,'Page '+(pages.length+1)));
   /* team load by session: straight after the RPE page (coach report, only when training sessions are ticked) */
   if(!isPlayerPDF&&trainIds.length){const lm=rlLoadModel();if(lm)pages.push(rlLoadPage(ctx,lm,'Page '+(pages.length+1)));}
 
@@ -6248,7 +6314,7 @@ function drawRpePanel(list,scopeName,ctxTs){
    page (session RPE, team averages by split, this session against the average of earlier sessions of the same kind)
    and a player page (headshots). Same look as the weekly report, light cover so the two are told apart.
    "Same kind" = sessMatchKey(): type from the title, plus the day for Pre-Season. Graph players = the weekly report's
-   rule (own squad, outfield, completed every split of the session). RPE = everyone who answered, GKs included.
+   rule (own squad, outfield, completed every split of the session). RPE = outfield who answered (GKs only in the player table); wellness = everyone (29 Nov 2026).
    (Gordon, 27 Nov 2026.) */
 function rptMode(){const b=document.getElementById('rptModePS');return b&&b.classList.contains('on')?'post':'weekly';}
 function rptSetMode(m){
@@ -6306,7 +6372,7 @@ function rlPostCover(ctx,S){
       +fact('SESSION',escA(s.matchLbl),escA(s.lbl+(s.splitN>1?' · '+(s.splitN-1)+' drill'+(s.splitN>2?'s':''):'')))
       +fact('DURATION',s.mins!=null?Math.round(s.mins)+' min':'—','Full session')
       +fact('PLAYERS',String(s.full.length),(s.full.length-gk)+' outfield · '+gk+' GK')
-      +fact('AVG SESSION RPE',s.rpe!=null?s.rpe.toFixed(1)+' / 10':'—',s.ans.length+' of '+s.full.length+' answered');
+      +fact('AVG SESSION RPE',s.rpe!=null?s.rpe.toFixed(1)+' / 10':'—',s.ans.length+' of '+s.outN+' outfield answered');
   }else{
     const shown=S.slice(0,8),fs=S.length>5?28:36,pad=S.length>5?10:16;
     right='<div style="font-family:'+RL.FD+';font-size:30px;letter-spacing:.12em;color:#f7f6f2;margin-bottom:14px">SESSIONS IN THIS REPORT</div>'
@@ -6331,24 +6397,20 @@ function rlPostSummary(ctx,s,page){
   const E=RPT_COLS,mc=[E.mins,E.dist,E.wr,E.hsr,E.sprint,E.spd,E.hacc,E.hdec],dps=[0,2,0,0,0,1,0,0];
   const cols=['Mins','Distance','Work Rate','HSR','Sprint','Top Speed','Hard Acc','Hard Dec'],units=['min','km','m/min','m','m','km/h','#','#'];
   const nS=s.splits.length,rowH=Math.max(16,Math.min(33,Math.floor(178/Math.max(nS,1)))),fs=rowH>=28?18:rowH>=22?15:13;
-  const th='<div style="display:flex;background:'+RL.band+';height:34px;flex:0 0 34px"><div style="width:170px;flex:0 0 170px;display:flex;align-items:center;padding-left:14px;font-size:10px;font-weight:700;letter-spacing:.12em;color:rgba(255,255,255,.55)">SPLIT</div>'+cols.map((c,i)=>'<div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1;border-left:1px solid rgba(255,255,255,.08)"><div style="font-family:'+RL.FD+';font-size:14px;letter-spacing:.04em;color:'+RL.y+'">'+c+'</div><div style="font-size:7.5px;font-weight:600;color:rgba(255,255,255,.45);margin-top:2px">'+units[i]+'</div></div>').join('')+'</div>';
+  const th='<div style="display:flex;background:'+RL.band+';height:34px;flex:0 0 34px"><div style="width:140px;flex:0 0 140px;display:flex;align-items:center;padding-left:14px;font-size:10px;font-weight:700;letter-spacing:.12em;color:rgba(255,255,255,.55)">SPLIT</div>'+cols.map((c,i)=>'<div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1;border-left:1px solid rgba(255,255,255,.08)"><div style="font-family:'+RL.FD+';font-size:13px;letter-spacing:.03em;color:'+RL.y+';white-space:nowrap">'+c+'</div><div style="font-size:7.5px;font-weight:600;color:rgba(255,255,255,.45);margin-top:2px">'+units[i]+'</div></div>').join('')+'</div>';
   const rows=s.splits.map((sp,ri)=>{const r=s.rows.filter(d=>d[E.split]===sp&&d[E.pos]!=='GK'),hl=sp==='Full Session';
-    return'<div style="display:flex;flex:0 0 '+rowH+'px;background:'+(hl?'#fffbe0':ri%2?'#faf9f5':'#fff')+';border-top:'+(hl?'2px solid '+RL.y:'1px solid rgba(0,0,0,.06)')+'"><div style="width:170px;flex:0 0 170px;display:flex;align-items:center;padding:0 8px 0 14px;font-family:'+(hl?RL.FD:RL.FB)+';font-size:'+(hl?'16px;letter-spacing:.05em':(rowH>=22?12:10.5)+'px;font-weight:600')+';color:'+RL.ink+';white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+escA(sp)+'</div>'
+    return'<div style="display:flex;flex:0 0 '+rowH+'px;background:'+(hl?'#fffbe0':ri%2?'#faf9f5':'#fff')+';border-top:'+(hl?'2px solid '+RL.y:'1px solid rgba(0,0,0,.06)')+'"><div style="width:140px;flex:0 0 140px;display:flex;align-items:center;padding:0 8px 0 14px;font-family:'+(hl?RL.FD:RL.FB)+';font-size:'+(hl?'16px;letter-spacing:.05em':(rowH>=22?12:10.5)+'px;font-weight:600')+';color:'+RL.ink+';white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+escA(sp)+'</div>'
       +mc.map((c,i)=>{const v=rlAvgDid(r,c);return'<div style="flex:1;display:flex;align-items:center;justify-content:center;border-left:1px solid rgba(0,0,0,.05);font-family:'+RL.FD+';font-size:'+fs+'px;color:'+RL.ink+'">'+rlFmt(v,(c===E.hsr||c===E.sprint)&&v>0&&v<10?1:dps[i])+'</div>';}).join('')+'</div>';}).join('');
-  /* RPE card */
-  const b=rpeBand(s.rpe),cnt={};s.ans.forEach(v=>{const k=Math.round(v);cnt[k]=(cnt[k]||0)+1;});
-  const ks=Object.keys(cnt).map(Number);let lo=ks.length?Math.min(...ks):5,hi=ks.length?Math.max(...ks):8;while(hi-lo<3){if(lo>1)lo--;else hi++;}
-  const mxC=Math.max(1,...Object.values(cnt)),hist=[];for(let k=lo;k<=hi&&k<=10;k++)hist.push(k);
-  const histo=hist.map(k=>'<div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:3px"><span style="font-family:'+RL.FD+';font-size:14px;color:'+RL.ink+'">'+(cnt[k]||0)+'</span><div style="width:'+(hist.length>6?16:22)+'px;height:'+Math.round((cnt[k]||0)/mxC*40)+'px;background:'+rpeBand(k).hex+';border:1px solid rgba(0,0,0,.1);border-radius:3px"></div><span style="font-size:8.5px;font-weight:700;color:'+RL.mut+'">'+k+'</span></div>').join('');
-  const rr=s.ref.rpe,rpeCmp=s.rpe==null?'No RPE recorded':rr!=null?'avg of '+s.ref.rpeN+' earlier: <b>'+rr.toFixed(1)+'</b> <b style="color:'+(s.rpe>=rr?RL.ink:RL.loss)+';white-space:nowrap">'+(s.rpe>=rr?'▲':'▼')+'&nbsp;'+Math.abs((s.rpe/rr-1)*100).toFixed(0)+'%</b>':'first '+escA(s.matchLbl)+', no average yet';
+  /* RPE + wellness cards (the same card as the weekly Load & Readiness page) */
+  const ks=s.ans.map(v=>Math.round(v));let lo=ks.length?Math.min(...ks):5,hi=ks.length?Math.max(...ks):8;while(hi-lo<3){if(lo>1)lo--;else hi++;}
+  const first='first '+escA(s.matchLbl)+', no average yet',co={lo,hi,big:60,pad:13,maxH:40,bw:hi-lo>5?16:22,small:false};
+  const rpeCard=rlRwCard('rpe',s.ans,s.outN,rlRwCmp(s.rpe,s.ref.rpe,s.ref.rpeN,first),co);
+  const wellCard=rlRwCard('well',s.wans,s.full.length,rlRwCmp(rpeMean(s.wans),s.ref.well,s.ref.wellN,first),Object.assign({},co,{bw:22}));
   const panel=(t,u,key,dp)=>'<div style="flex:1;'+rlCard+';border-top:3px solid '+RL.y+';padding:10px 14px 4px;display:flex;flex-direction:column;min-width:0"><div style="display:flex;align-items:baseline"><span style="font-family:'+RL.FD+';font-size:22px;letter-spacing:.08em;color:'+RL.ink+'">'+t+'</span><span style="margin-left:auto;font-size:9.5px;font-weight:700;letter-spacing:.1em;color:'+RL.mut+';background:'+RL.inset+';border-radius:4px;padding:3px 7px">'+u+'</span></div><div style="flex:1;min-height:0">'+rlPsColSVG(s.vals[key],s.ref.v?s.ref.v[key]:null,s.ref.n,dp,s.lbl,sessMatchLabel(s.key,true),s.matchLbl)+'</div></div>';
-  return rlShell(rlMast(ctx,'SESSION SUMMARY',escA(ctx.squad+' · '+s.lbl+' · '+s.matchLbl),'Team averages · outfield (no GK) · RPE from every player who answered')
+  return rlShell(rlMast(ctx,'SESSION SUMMARY',escA(ctx.squad+' · '+s.lbl+' · '+s.matchLbl),'Team averages and RPE · outfield (no GK) · wellness from every player who answered')
    +'<div style="flex:1;display:flex;flex-direction:column;padding:14px 28px 10px;gap:12px;min-height:0">'
    +'<div style="display:flex;gap:16px;flex:0 0 250px;min-height:250px">'
-   +'<div style="width:250px;flex:0 0 250px;'+rlCard+';padding:14px 16px;display:flex;flex-direction:column;gap:8px">'+rlSecTitle('SESSION RPE')
-   +'<div style="display:flex;align-items:baseline;gap:6px;margin-top:4px"><span style="font-family:'+RL.FD+';font-size:64px;line-height:.82;color:'+RL.ink+'">'+(s.rpe!=null?s.rpe.toFixed(1):'—')+'</span><span style="font-family:'+RL.FD+';font-size:24px;color:'+RL.dim+'">/10</span>'+(s.rpe!=null?'<span style="margin-left:auto;font-size:10px;font-weight:700;background:'+b.hex+';color:'+b.fg+';padding:3px 7px;border-radius:3px">'+b.t.toUpperCase()+'</span>':'')+'</div>'
-   +'<div style="font-size:11px;color:'+RL.ink2+';line-height:1.45">'+(s.full.length&&s.ans.length*2<s.full.length?'<b style="color:'+RL.loss+'">Only '+s.ans.length+' of '+s.full.length+' answered</b>':s.ans.length+' of '+s.full.length+' answered')+'<br>'+rpeCmp+'</div>'
-   +'<div style="flex:1;min-height:0;display:flex;gap:3px;align-items:flex-end;padding:4px 0 2px;border-top:1px solid '+RL.hair+';overflow:hidden">'+(s.ans.length?histo:'<span style="font-size:10px;color:'+RL.dim+'">No answers</span>')+'</div></div>'
+   +'<div style="width:228px;flex:0 0 228px;display:flex">'+rpeCard+'</div><div style="width:228px;flex:0 0 228px;display:flex">'+wellCard+'</div>'
    +'<div style="flex:1;display:flex;flex-direction:column;gap:8px;min-width:0">'+rlSecTitle('TEAM AVERAGES · BY SESSION SPLIT')+'<div style="'+rlCard+';overflow:hidden;display:flex;flex-direction:column">'+th+rows+'</div></div></div>'
    +'<div style="display:flex;align-items:center;justify-content:space-between;gap:12px">'+rlSecTitle('THIS SESSION VS EARLIER '+escA(s.matchLbl.toUpperCase())+' SESSIONS')
    +'<span style="display:flex;gap:16px;font-size:10px;font-weight:600;color:'+RL.mut+';white-space:nowrap"><span style="display:flex;gap:6px;align-items:center"><span style="width:12px;height:12px;border-radius:2px;background:'+RL.ink2+'"></span>This session</span><span style="display:flex;gap:6px;align-items:center"><span style="width:18px;border-top:2px dashed '+RL.loss+'"></span>Avg of earlier sessions of the same kind</span></span></div>'
@@ -6357,8 +6419,8 @@ function rlPostSummary(ctx,s,page){
    +rlFoot(ctx,page));
 }
 function rlPostPlayers(ctx,s,chunk,part,parts,heads,mx,page){
-  const C=[[RPT_COLS.mins,'Mins','min',0],[RPT_COLS.dist,'Distance','km',2],[RPT_COLS.wr,'Dist / min','m/min',0],[RPT_COLS.hsr,'HSR','m',0],[RPT_COLS.sprint,'Sprint','m',0],[RPT_COLS.hacc,'Hard Acc','#',0],[RPT_COLS.hdec,'Hard Dec','#',0],[RPT_COLS.spd,'Max Speed','km/h',1],['rpe','RPE','/10',0]];
-  const th='<div style="display:flex;background:'+RL.band+';height:40px;flex:0 0 40px"><div style="width:260px;flex:0 0 260px;display:flex;align-items:center;padding-left:16px;font-size:10px;font-weight:700;letter-spacing:.12em;color:rgba(255,255,255,.55)">PLAYER</div>'+C.map(c=>'<div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1;border-left:1px solid rgba(255,255,255,.08);'+(c[0]==='rpe'?'background:#26262b':'')+'"><div style="font-family:'+RL.FD+';font-size:15px;letter-spacing:.04em;color:'+RL.y+'">'+c[1]+'</div><div style="font-size:7.5px;font-weight:600;color:rgba(255,255,255,.45);margin-top:2px">'+c[2]+'</div></div>').join('')+'</div>';
+  const C=[[RPT_COLS.mins,'Mins','min',0],[RPT_COLS.dist,'Distance','km',2],[RPT_COLS.wr,'Dist / min','m/min',0],[RPT_COLS.hsr,'HSR','m',0],[RPT_COLS.sprint,'Sprint','m',0],[RPT_COLS.hacc,'Hard Acc','#',0],[RPT_COLS.hdec,'Hard Dec','#',0],[RPT_COLS.spd,'Max Speed','km/h',1],['rpe','RPE','/10',0],['well','Well','/5',0]];
+  const th='<div style="display:flex;background:'+RL.band+';height:40px;flex:0 0 40px"><div style="width:260px;flex:0 0 260px;display:flex;align-items:center;padding-left:16px;font-size:10px;font-weight:700;letter-spacing:.12em;color:rgba(255,255,255,.55)">PLAYER</div>'+C.map(c=>'<div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1;border-left:1px solid rgba(255,255,255,.08);'+(c[0]==='rpe'||c[0]==='well'?'background:#26262b':'')+'"><div style="font-family:'+RL.FD+';font-size:15px;letter-spacing:.04em;color:'+RL.y+'">'+c[1]+'</div><div style="font-size:7.5px;font-weight:600;color:rgba(255,255,255,.45);margin-top:2px">'+c[2]+'</div></div>').join('')+'</div>';
   const nRows=chunk.length,rowH=Math.min(52,Math.floor(560/Math.max(nRows,1))),hs=Math.min(34,rowH-8);
   let body='',seenGk=false,i=0;
   chunk.forEach(d=>{const gk=d[RPT_COLS.pos]==='GK';
@@ -6366,11 +6428,11 @@ function rlPostPlayers(ctx,s,chunk,part,parts,heads,mx,page){
     const nm=d[RPT_COLS.player];
     body+='<div style="display:flex;flex:0 0 '+rowH+'px;align-items:stretch;background:'+(i%2?'#faf9f5':'#fff')+';border-top:1px solid rgba(0,0,0,.06)">'
       +'<div style="width:260px;flex:0 0 260px;display:flex;align-items:center;gap:10px;padding-left:12px;min-width:0">'+rlPsHead(heads[nm],nm,hs)+'<div style="line-height:1.15;min-width:0"><div style="font-size:13px;font-weight:600;color:'+RL.ink+';white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+escA(nm)+'</div><div style="font-size:9px;font-weight:700;letter-spacing:.06em;color:'+RL.mut+'">'+escA((d[RPT_COLS.pos]||'')+(d[RPT_COLS.squad]?' · '+d[RPT_COLS.squad]:''))+'</div></div></div>'
-      +C.map(c=>{if(c[0]==='rpe'){const v=rpeVal(d),bb=rpeBand(v);return'<div style="flex:1;display:flex;align-items:center;justify-content:center;border-left:1px solid rgba(0,0,0,.05)"><span style="font-family:'+RL.FD+';font-size:20px;line-height:1;padding:5px 10px 3px;border-radius:5px;background:'+bb.hex+';color:'+bb.fg+'">'+(v==null?'—':(+v.toFixed(1)))+'</span></div>';}
+      +C.map(c=>{if(c[0]==='rpe'||c[0]==='well'){const v=c[0]==='rpe'?rpeVal(d):wellVal(d),bb=c[0]==='rpe'?rpeBand(v):wellBand(v);return'<div style="flex:1;display:flex;align-items:center;justify-content:center;border-left:1px solid rgba(0,0,0,.05)"><span style="font-family:'+RL.FD+';font-size:20px;line-height:1;padding:5px 10px 3px;border-radius:5px;background:'+bb.hex+';color:'+bb.fg+'">'+(v==null?'—':(+v.toFixed(1)))+'</span></div>';}
         const v=nv(d[c[0]]),lead=!gk&&c[0]!==RPT_COLS.mins&&!isNaN(v)&&v>0&&mx[c[0]]!=null&&Math.abs(v-mx[c[0]])<1e-9;
         return'<div style="flex:1;display:flex;align-items:center;justify-content:center;border-left:1px solid rgba(0,0,0,.05)"><span style="font-family:'+RL.FD+';font-size:20px;line-height:1;color:'+RL.ink+';'+(lead?'background:'+RL.y+';padding:4px 8px 2px;border-radius:4px':'')+'">'+(isNaN(v)?'—':v.toFixed((c[0]===RPT_COLS.hsr||c[0]===RPT_COLS.sprint)&&v>0&&v<10?1:c[3]))+'</span></div>';}).join('')+'</div>';
     i++;});
-  const leg='<span style="display:flex;gap:14px;font-size:10px;font-weight:600;color:'+RL.mut+';align-items:center"><span style="display:flex;gap:6px;align-items:center"><span style="width:14px;height:10px;border-radius:2px;background:'+RL.y+'"></span>Session high (outfield)</span><span>RPE:</span>'+[[2,'Easy'],[4,'Moderate'],[6,'Hard'],[8,'Very hard'],[9.5,'Max']].map(a=>'<span style="display:flex;gap:4px;align-items:center"><span style="width:10px;height:10px;border-radius:2px;background:'+rpeBand(a[0]).hex+';border:1px solid rgba(0,0,0,.1)"></span>'+a[1]+'</span>').join('')+'</span>';
+  const leg='<span style="display:flex;gap:14px;font-size:10px;font-weight:600;color:'+RL.mut+';align-items:center"><span style="display:flex;gap:6px;align-items:center"><span style="width:14px;height:10px;border-radius:2px;background:'+RL.y+'"></span>Session high (outfield)</span><span>RPE:</span>'+[[2,'Easy'],[4,'Moderate'],[6,'Hard'],[8,'Very hard'],[9.5,'Max']].map(a=>'<span style="display:flex;gap:4px;align-items:center"><span style="width:10px;height:10px;border-radius:2px;background:'+rpeBand(a[0]).hex+';border:1px solid rgba(0,0,0,.1)"></span>'+a[1]+'</span>').join('')+'<span style="margin-left:4px">Well:</span>'+RL_WB.map(a=>'<span style="display:flex;gap:4px;align-items:center"><span style="width:10px;height:10px;border-radius:2px;background:'+a[2]+';border:1px solid rgba(0,0,0,.1)"></span>'+a[1]+'</span>').join('')+'</span>';
   return rlShell(rlMast(ctx,'PLAYER STATS',escA(ctx.squad+' · '+s.lbl+' · '+s.matchLbl),'Full session split · outfield sorted by distance · GKs last')
    +'<div style="flex:1;display:flex;flex-direction:column;padding:14px 28px 8px;min-height:0">'
    +'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">'+rlSecTitle('PER PLAYER · '+escA(s.lbl)+(parts>1?' ('+part+'/'+parts+')':''))+leg+'</div>'
@@ -6399,19 +6461,20 @@ async function rlPostSessionPages(o){
   const KEYS={dist:E.dist,hsr:E.hsr,spr:E.sprint};
   const colMean=(rows,c)=>{const v=rows.map(d=>+d[c]).filter(x=>!isNaN(x)&&isFinite(x));return v.length?v.reduce((a,b)=>a+b,0)/v.length:null;};
   const vals=rows=>{const r={};for(const k in KEYS)r[k]=rows.length?colMean(rows,KEYS[k]):null;return r;};
-  const rpeOfRows=rows=>rpeMean(firstPer(rows).map(rpeVal).filter(v=>v!=null));
+  const rpeOfRows=rows=>rpeMean(firstPer(rows).filter(d=>d[E.pos]!=='GK').map(rpeVal).filter(v=>v!=null)); /* outfield only */
+  const wellOfRows=rows=>rpeMean(firstPer(rows).map(wellVal).filter(v=>v!=null));
   /* earlier sessions of the same kind (same match key), run under the ticked team sessions, before this session's day */
   const refFor=(id,day)=>{
-    const key=sessMatchKey(id),per=[],rp=[];
+    const key=sessMatchKey(id),per=[],rp=[],wp=[];
     byEv.forEach((rs,oid)=>{
       if(oid===id)return;const e=EVX.get(oid);if(!e||e.isGame||e.day==null||day==null||e.day>=day)return;
       if((rs[0][E.tags]||'').toLowerCase().trim()!=='training')return;
       if(!rs.some(d=>tsSet.has(d['Team Session'])))return;if(sessMatchKey(oid)!==key)return;
       const r=trainRows(oid);if(r.length)per.push(vals(r));
-      const a=rpeOfRows(rs.filter(d=>d[E.split]==='Full Session'&&rptRow(d)));if(a!=null)rp.push(a);
+      const fr=rs.filter(d=>d[E.split]==='Full Session'&&rptRow(d)),a=rpeOfRows(fr),w=wellOfRows(fr);if(a!=null)rp.push(a);if(w!=null)wp.push(w);
     });
     let v=null;if(per.length){v={};for(const k in KEYS){const x=per.map(p=>p[k]).filter(z=>z!=null);v[k]=x.length?x.reduce((a,b)=>a+b,0)/x.length:null;}}
-    return{n:per.length,v,rpe:rpeMean(rp),rpeN:rp.length};
+    return{n:per.length,v,rpe:rpeMean(rp),rpeN:rp.length,well:rpeMean(wp),wellN:wp.length};
   };
   const DOWs=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
   const S=o.trainIds.map(id=>{
@@ -6419,10 +6482,10 @@ async function rlPostSessionPages(o){
     const full=firstPer(rs.filter(d=>d[E.split]==='Full Session'));
     const e=EVX.get(id),day=e&&e.day!=null?e.day:(full[0]&&full[0]._date?dayNo(full[0]._date):null),dt=day!=null?dayDate(day):null;
     let md=null;try{md=evMd(id,tsKey(evTs(id)));}catch(err){}
-    const key=sessMatchKey(id),ans=full.map(rpeVal).filter(v=>v!=null);
+    const key=sessMatchKey(id),out=full.filter(d=>d[E.pos]!=='GK'),ans=out.map(rpeVal).filter(v=>v!=null),wans=full.map(wellVal).filter(v=>v!=null);
     const splits=[...new Set(rs.map(d=>d[E.split]).filter(Boolean))].sort((a,b)=>a==='Full Session'?-1:b==='Full Session'?1:0);
     const tr=trainRows(id);
-    return{id,day,dt,md,key,rows:rs,full,ans,rpe:rpeMean(ans),splits,splitN:splits.length,tr,vals:vals(tr),ref:refFor(id,day),
+    return{id,day,dt,md,key,rows:rs,full,outN:out.length,ans,wans,rpe:rpeMean(ans),splits,splitN:splits.length,tr,vals:vals(tr),ref:refFor(id,day),
       mins:rlAvgDid(full.filter(d=>d[E.pos]!=='GK'),E.mins),
       lbl:(md&&md!=='MD'?md+' · ':'')+(dt?RL_DOW[dt.getDay()]+' '+dt.getDate()+'/'+(dt.getMonth()+1):String(id).replace(/:.*$/,'').trim()),
       matchLbl:key==='training'?'Training':sessMatchLabel(key)};
