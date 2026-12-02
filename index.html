@@ -217,7 +217,9 @@
     .rpe-meta{font-size:12px;color:var(--ink2);line-height:1.55;}
     .rpe-chart{min-width:0;}
     .rpe-chart svg{display:block;width:100%;height:auto;}
-    .rpe-pl{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px;margin-top:16px;}
+    .rpe-pl{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:8px;margin-top:6px;}
+    .rpe-pl-cap{margin-top:16px;font-size:10.5px;color:var(--mid);}
+    .rpe-w{margin-left:-4px;}
     .rpe-p{display:flex;align-items:center;gap:10px;padding:6px 10px;background:var(--surf2);border:1px solid var(--borderl);border-radius:8px;min-width:0;}
     .rpe-p .nm{flex:1;min-width:0;font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
     .rpe-p .nm small{display:block;font-size:10px;font-weight:500;color:var(--mid);}
@@ -230,6 +232,11 @@
     .rpt-mode button{border:0;background:none;font-family:var(--font-b);font-size:12px;font-weight:600;color:var(--mid);padding:6px 12px;border-radius:4px;cursor:pointer;}
     .rpt-mode button.on{background:var(--y);color:#111;}
     .st-pl{display:flex;align-items:center;gap:9px;font-weight:600;cursor:pointer;}
+    .st-lo{flex:0 0 auto;font-size:9px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--mid);background:var(--surf2);border:1px solid var(--borderl);border-radius:3px;padding:1px 5px;cursor:help;}
+    tr.st-part td{opacity:.55;}
+    .st-lo-note{display:block;font-size:9.5px;font-weight:500;color:var(--mid);text-transform:none;letter-spacing:0;}
+    .rpe-well{display:flex;flex-direction:column;gap:7px;margin-top:12px;padding-top:14px;border-top:1px solid var(--borderl);}
+    @media(max-width:800px){.rpe-well{margin-top:0;}}
     .ev-md{font-weight:700;color:inherit;}
     .chips{display:flex;flex-wrap:wrap;gap:5px;}
     .chip{font-family:var(--font-b);font-size:11px;font-weight:600;padding:4px 9px;border-radius:3px;border:1px solid #3a3a3a;color:#aaa;cursor:pointer;background:none;transition:all .12s;}
@@ -2414,22 +2421,61 @@ function teamBaseRows(){
     return tsOk;
   });
 }
+/* WHO COUNTS IN A TRAINING AVERAGE (Gordon, 2 Dec 2026): players who did at least 80% of the session's usual minutes,
+   where "usual" = the median Full Session minutes of the players in it. Catapult often keeps a 0-minute row for a split a
+   player sat out, so "has a row for every split" is not enough (2/12: Saade 24 min and Fajemisin 5 min had rows for
+   every split; Medina did 50 min with rehab runs instead of the drills; Kulendran missed only the warm-up, 59 of ~70 min,
+   and still counts). Players with no minutes recorded are given the benefit of the doubt. Returns null = count everyone.
+   Used by the Team tab and both PDF reports, so the three agree. Games are not touched (min-minutes filter as before). */
+const FULL_SESS_PCT=0.8;
+function fullSessNames(rows,minsKey,nameKey){
+  minsKey=minsKey||"Mins Played";nameKey=nameKey||"Player Full Name";
+  const m=new Map(),noMins=new Set();
+  rows.forEach(d=>{const n=d[nameKey];if(!n)return;const v=nv(d[minsKey]);if(isNaN(v)){noMins.add(n);return;}m.set(n,Math.max(m.get(n)||0,v));});
+  if(!m.size)return null;
+  const a=[...m.values()].sort((x,y)=>x-y),med=a.length%2?a[(a.length-1)/2]:(a[a.length/2-1]+a[a.length/2])/2;
+  if(!(med>0))return null;
+  const out=new Set(noMins);m.forEach((v,n)=>{if(v>=FULL_SESS_PCT*med)out.add(n);});
+  return out;
+}
+/* per training event, from every own-squad outfield Full Session row (so the sidebar filters never move the bar) */
+let _fsCache=new Map(),_fsFor=null;
+function sessCounted(id){
+  if(_fsFor!==allData){_fsCache=new Map();_fsFor=allData;}
+  if(_fsCache.has(id))return _fsCache.get(id);
+  const rows=allData.filter(d=>d["Event ID"]===id&&d["Split Name"]==="Full Session"&&d["Position"]!=="GK"&&ownSquadRow(d));
+  const set=fullSessNames(rows);
+  /* GKs: judged against the same outfield median */
+  if(set){const gk=allData.filter(d=>d["Event ID"]===id&&d["Split Name"]==="Full Session"&&d["Position"]==="GK"&&ownSquadRow(d));
+    if(gk.length){const g=fullSessNames(rows.concat(gk));gk.forEach(d=>{const n=d["Player Full Name"];if(n&&g&&g.has(n))set.add(n);});}}
+  _fsCache.set(id,set);return set;
+}
 function teamSessions(rows){
   const m=new Map();
-  rows.forEach(d=>{const id=d["Event ID"];let s=m.get(id);if(!s){const e=EVX.get(id);s={id,e,isGame:e.isGame,day:e.day,rows:[],c:{},pv:{}};m.set(id,s);}s.rows.push(d);});
+  rows.forEach(d=>{const id=d["Event ID"];let s=m.get(id);if(!s){const e=EVX.get(id);s={id,e,isGame:e.isGame,day:e.day,rows:[],c:{},pv:{},cv:{},cnt:e.isGame?null:sessCounted(id)};m.set(id,s);}s.rows.push(d);});
   return[...m.values()].sort((a,b)=>a.day-b.day||(a.isGame-b.isGame));
 }
-/* one value per player in a session (blank = no data) */
+/* one value per player in a session (blank = no data) — every player, for the per-player tables */
 function sessPlayerVals(s,met){
   if(s.pv[met])return s.pv[met];
   const pm=new Map();s.rows.forEach(d=>{const v=nv(d[met]);if(isNaN(v))return;const n=d["Player Full Name"];if(!n)return;if(!pm.has(n))pm.set(n,[]);pm.get(n).push(v);});
   const out=new Map();pm.forEach((a,n)=>out.set(n,a.reduce((x,y)=>x+y,0)/a.length));
   return s.pv[met]=out;
 }
+/* the players who count in the squad average (see fullSessNames). If the sidebar leaves only players who don't count
+   (e.g. one player picked), show them rather than an empty bar. */
+function sessCountVals(s,met){
+  if(s.cv[met])return s.cv[met];
+  const pv=sessPlayerVals(s,met);if(!s.cnt)return s.cv[met]=pv;
+  const out=new Map();pv.forEach((v,n)=>{if(s.cnt.has(n))out.set(n,v);});
+  return s.cv[met]=out.size?out:pv;
+}
+/* names in view left out of a session's average */
+function sessLeftOut(s){if(!s.cnt)return[];const ns=[...new Set(s.rows.map(d=>d["Player Full Name"]).filter(Boolean))],left=ns.filter(n=>!s.cnt.has(n));return left.length===ns.length?[]:left;}
 /* squad average for a session */
 function sessVal(s,met){
   if(met in s.c)return s.c[met];
-  const pv=sessPlayerVals(s,met);let t=0;pv.forEach(v=>{t+=v;});
+  const pv=sessCountVals(s,met);let t=0;pv.forEach(v=>{t+=v;});
   return s.c[met]=pv.size?t/pv.size:null;
 }
 /* Sessions of the same kind on the same day count as ONE slot. The sheet often holds one game under two
@@ -2441,7 +2487,7 @@ function slotVals(list,met){
   const isMax=RATE_METS[met]==="max",out=[];
   slots.forEach(ss=>{
     if(ss.length===1){const v=sessVal(ss[0],met);if(v!=null)out.push(v);return;}
-    const pm=new Map();ss.forEach(s=>sessPlayerVals(s,met).forEach((v,n)=>{pm.set(n,pm.has(n)?(isMax?Math.max(pm.get(n),v):pm.get(n)+v):v);}));
+    const pm=new Map();ss.forEach(s=>sessCountVals(s,met).forEach((v,n)=>{pm.set(n,pm.has(n)?(isMax?Math.max(pm.get(n),v):pm.get(n)+v):v);}));
     if(!pm.size)return;let t=0;pm.forEach(v=>{t+=v;});out.push(t/pm.size);
   });
   return out;
@@ -2537,7 +2583,7 @@ function drawTeam(data){
     datasets=[{label:"Squad avg",data:vals,backgroundColor:sessions.map((s,i)=>tcFade(s.isGame?TC.y:TC.slate,dim(i))),borderRadius:{topLeft:3,topRight:3},maxBarThickness:18,order:3}];
     if(wantG)legend.push([TC.y,"Game"]);if(wantT)legend.push([TC.slate,"Training"]);
     if(ctrls.minMax){
-      const mm=sessions.map(s=>{const a=[...sessPlayerVals(s,met).values()];return a.length?[Math.min(...a),Math.max(...a)]:[null,null];});
+      const mm=sessions.map(s=>{const a=[...sessCountVals(s,met).values()];return a.length?[Math.min(...a),Math.max(...a)]:[null,null];});
       const pt=(lab,idx,col)=>({label:lab,type:"line",showLine:false,data:mm.map(x=>r2(x[idx])),pointStyle:"line",pointRadius:5,pointHoverRadius:6,pointBorderWidth:2,pointBorderColor:col,pointBackgroundColor:col,order:2});
       datasets.push(pt("Highest player",1,TC.ink),pt("Lowest player",0,TC.dim));legend.push([TC.ink,"Highest player","ln"],[TC.dim,"Lowest player","ln"]);
     }
@@ -2545,8 +2591,11 @@ function drawTeam(data){
       const roll=sessions.map((s,i)=>{const w=[];for(let j=i;j>=0&&s.day-sessions[j].day<=30;j--){if(vals[j]!=null)w.push(vals[j]);}return w.length?r2(w.reduce((a,b)=>a+b,0)/w.length):null;});
       datasets.push({label:"30-day rolling avg",type:"line",data:roll,borderColor:TC.loss,borderWidth:2,pointRadius:0,pointHoverRadius:3,backgroundColor:"transparent",tension:.25,spanGaps:true,order:1});legend.push([TC.loss,"30-day rolling avg","ln"]);
     }
+    /* value above each bar (above the highest-player mark when that is on); smaller when crowded, none past 46 bars */
+    meta=vals.map((v,i)=>v==null?null:{total:v,at:ctrls.minMax&&datasets[1]&&datasets[1].data[i]!=null?Math.max(v,datasets[1].data[i]):null,lift:!!ctrls.minMax});
+    extraTip=i=>{const lo=sessLeftOut(sessions[i]);return lo.length?["Not in the average (under "+Math.round(FULL_SESS_PCT*100)+"% of the session): "+lo.join(", ")]:[];};
     title=mName+" per Session";sub="squad average"+(unit?" · "+unit:"");rotate=true;
-    note="Each bar is one event from the sheet. Switch to Week to see the load build up across the season.";
+    note="Each bar is one event from the sheet. Training bars average the players who did at least "+Math.round(FULL_SESS_PCT*100)+"% of the session's usual minutes (hover a bar to see who was left out); games count players over the minimum minutes. Switch to Week to see the load build up across the season.";
   }else if(TV.group==="md"){
     const g=TSG.get(ctxTs),today=dayNo(new Date());
     const tagged=sessions.map(s=>({s,md:s.isGame?"MD":evMd(s.id,ctxTs)})).filter(x=>x.md);
@@ -2611,7 +2660,7 @@ function drawTeam(data){
     plugins:{legend:{display:false},tooltip:{...tt(),callbacks:{
       title:t=>{const i=t[0].dataIndex;return scopes[i]?scopes[i].name:"";},
       label:c=>c.raw==null?null:" "+c.dataset.label+": "+fmtNum(c.raw)+(unit?" "+unit:""),
-      footer:t=>{const i=t[0].dataIndex,m=meta[i];const n=scopes[i]?slotCount(scopes[i].list):0;const o=[];if(stacked&&m&&m.total!=null)o.push("Total: "+fmtNum(m.total)+(unit?" "+unit:""));if(n>1||TV.group!=="session")o.push(n+" session"+(n===1?"":"s"));return o;}}}},
+      footer:t=>{const i=t[0].dataIndex,m=meta[i];const n=scopes[i]?slotCount(scopes[i].list):0;const o=[];if(stacked&&m&&m.total!=null)o.push("Total: "+fmtNum(m.total)+(unit?" "+unit:""));if(n>1||TV.group!=="session")o.push(n+" session"+(n===1?"":"s"));if(extraTip)o.push(...extraTip(i));return o;}}}},
     scales:{x:{stacked,grid:{display:false},border:{color:TC.grid},ticks:{font:{size:10},color:TC.mut,maxRotation:rotate?50:0,minRotation:rotate?50:0,autoSkip:true,autoSkipPadding:rotate?4:10}},
       y:{stacked,beginAtZero:true,suggestedMax:maxV*1.18,grid:{color:TC.grid},border:{display:false},ticks:{font:{size:10},color:TC.dim,maxTicksLimit:6},title:{display:!!unit,text:unit,font:{size:10},color:TC.dim}}}}});
   mci.$labels=meta;mci.draw();
@@ -2688,14 +2737,19 @@ function drawScopeTable(list,title,sub,ctxTs){
   if(!list.length){tbl.innerHTML='<tbody><tr><td class="empty">No session to show</td></tr></tbody>';return;}
   /* player -> metric -> values across the sessions, with the baseline for the same kind of session */
   const pl=new Map();
-  list.forEach(s=>{const tg=s.isGame?"g":"t";cols.forEach(c=>{sessPlayerVals(s,c[0]).forEach((v,n)=>{let o=pl.get(n);if(!o)pl.set(n,o={pos:"",m:{}});const a=o.m[c[0]]||(o.m[c[0]]={v:[],b:[]});a.v.push(v);
+  /* players who did under 80% of a training session show as usual but are tagged and kept out of the Team average */
+  const out=new Map();list.forEach(s=>sessLeftOut(s).forEach(n=>out.set(n,(out.get(n)||0)+1)));
+  list.forEach(s=>{const tg=s.isGame?"g":"t",lo=new Set(sessLeftOut(s));cols.forEach(c=>{sessPlayerVals(s,c[0]).forEach((v,n)=>{let o=pl.get(n);if(!o)pl.set(n,o={pos:"",m:{}});const a=o.m[c[0]]||(o.m[c[0]]={v:[],b:[],c:[]});a.v.push(v);if(!lo.has(n))a.c.push(v);
       if(!o.pos){const r=s.rows.find(d=>d["Player Full Name"]===n);o.pos=r?r["Position"]||"":"";}
       const b=TV.vs==="own"?baseOf("P",n+"|"+tg,c[0]):baseOf("POS",(ctxTs||"")+"|"+o.pos+"|"+tg,c[0]);if(b!=null)a.b.push(b);});});});
   const mean=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:null;
-  const rows=[...pl.entries()].map(([n,o])=>({n,pos:o.pos,vals:cols.map(c=>{const a=o.m[c[0]];return a?{v:mean(a.v),b:mean(a.b)}:{v:null,b:null};})})).sort((a,b)=>(b.vals[0].v||0)-(a.vals[0].v||0));
+  const rows=[...pl.entries()].map(([n,o])=>({n,pos:o.pos,lo:out.get(n)||0,vals:cols.map(c=>{const a=o.m[c[0]];return a?{v:mean(a.v),b:mean(a.b),c:mean(a.c)}:{v:null,b:null,c:null};})})).sort((a,b)=>(!!a.lo-!!b.lo)||(b.vals[0].v||0)-(a.vals[0].v||0));
   const head='<thead><tr><th>Player</th>'+cols.map(c=>'<th>'+c[1]+'<small>'+c[2]+'</small></th>').join("")+'</tr></thead>';
-  const avg='<tr class="avg"><td>Team average</td>'+cols.map((c,i)=>'<td><b>'+fmtNum(mean(rows.map(r=>r.vals[i].v).filter(v=>v!=null)))+'</b></td>').join("")+'</tr>';
-  const body=rows.map(r=>'<tr><td><span class="st-pl">'+imgEl(r.n,"rava",26)+'<span class="pp-trigger" data-player="'+r.n.replace(/"/g,'&quot;')+'">'+r.n+'</span></span></td>'+r.vals.map(x=>'<td><b>'+fmtNum(x.v)+'</b>'+(x.v==null?"":devHtml(x.v,x.b,"st-dev"))+'</td>').join("")+'</tr>').join("");
+  const pctTxt=Math.round(FULL_SESS_PCT*100)+"%",anyLo=rows.some(r=>r.lo);
+  const avgOf=i=>{const a=rows.map(r=>r.vals[i].c).filter(v=>v!=null);return mean(a.length?a:rows.map(r=>r.vals[i].v).filter(v=>v!=null));};
+  const avg='<tr class="avg"><td>Team average'+(anyLo?'<small class="st-lo-note">players marked part session left out</small>':'')+'</td>'+cols.map((c,i)=>'<td><b>'+fmtNum(avgOf(i))+'</b></td>').join("")+'</tr>';
+  const loTag=r=>r.lo?'<span class="st-lo" title="Did under '+pctTxt+' of the usual session minutes'+(list.length>1?' in '+r.lo+' of these sessions':'')+', so left out of the Team average'+(list.length>1?' for '+(r.lo>1?'those sessions':'that session'):'')+'">part session</span>':'';
+  const body=rows.map(r=>'<tr'+(r.lo?' class="st-part"':'')+'><td><span class="st-pl">'+imgEl(r.n,"rava",26)+'<span class="pp-trigger" data-player="'+r.n.replace(/"/g,'&quot;')+'">'+r.n+'</span>'+loTag(r)+'</span></td>'+r.vals.map(x=>'<td><b>'+fmtNum(x.v)+'</b>'+(x.v==null?"":devHtml(x.v,x.b,"st-dev"))+'</td>').join("")+'</tr>').join("");
   tbl.innerHTML=head+'<tbody>'+avg+body+'</tbody>';
 }
 
@@ -5943,7 +5997,7 @@ function rlLoadPage(ctx,m,page){
       <div style="display:flex;gap:10px">${S.map(chip).join('')}</div>
       <div style="flex:1;display:flex;gap:16px;min-height:0">${panel('dist','DISTANCE','KM','KILOMETRES (KM)',2)}${panel('hsr','HIGH-SPEED RUNNING','M','METRES (M)',0)}${panel('spr','SPRINT DISTANCE','M','METRES (M)',0)}</div>
       <div style="display:flex;justify-content:space-between;align-items:center;gap:12px">${legend}
-        <span style="font-family:${RL.FB};font-size:9.5px;color:${RL.dim};text-align:right">Players counted: completed the whole session (every split)${hasGame?' · '+m.minMins+'+ min in the game':''}</span></div></div>
+        <span style="font-family:${RL.FB};font-size:9.5px;color:${RL.dim};text-align:right">Players counted: did at least 80% of the session${hasGame?' · '+m.minMins+'+ min in the game':''}</span></div></div>
     ${rlFoot(ctx,page)}`);
 }
 /* team average for one split: the players who did it (minutes and distance above 0), and a real 0 (no sprints) counts.
@@ -6047,8 +6101,8 @@ async function generateReport(){
   });
 
   /* AVERAGE · TEAM LOAD BY SESSION model (coach report). Each bar = squad average per player for one session:
-     training = the ticked session's own-squad outfield players (a younger player training up is left out) who completed
-     the whole session (every split of it recorded); game = outfield players over the minimum minutes.
+     training = the ticked session's own-squad outfield players (a younger player training up is left out) who did
+     at least 80% of the session's usual minutes (fullSessNames; was "every split recorded" until 2 Dec 2026); game = outfield players over the minimum minutes.
      Marker = season average, before this week, of the same kind of session for the same team session(s): same session
      type (Regenerate / Conditioning / Tactical / Pre-Season, or a mix), or same kind of game (round vs trial/friendly).
      Labels: match-day tags (MD+1 after last week's game, MD-n before this one) when the report has a game, day names when not. */
@@ -6060,11 +6114,9 @@ async function generateReport(){
     const trainRows=id=>{
       const rs=byEv.get(id)||[];
       const full=firstPer(rs.filter(d=>d[E.split]==='Full Session'&&d[E.pos]!=='GK'&&rptRow(d)&&ownSq(d)));
-      const names=new Set(full.map(d=>d[E.player])),sp=new Map(),all=new Set();
-      rs.forEach(d=>{const n=d[E.player],x=d[E.split];if(!names.has(n)||!x)return;if(!sp.has(n))sp.set(n,new Set());sp.get(n).add(x);});
-      /* the session's splits = those at least half the players did, so one player's odd drill (e.g. with another group) doesn't rule everyone else out */
-      const cnt=new Map();sp.forEach(s=>s.forEach(x=>cnt.set(x,(cnt.get(x)||0)+1)));cnt.forEach((c,x)=>{if(c*2>=sp.size)all.add(x);});
-      return full.filter(d=>{const s=sp.get(d[E.player]);for(const x of all)if(!s.has(x))return false;return true;});
+      /* players who did at least 80% of the usual session minutes (fullSessNames, same rule as the Team tab) */
+      const ok=fullSessNames(full,E.mins,E.player);
+      return ok?full.filter(d=>ok.has(d[E.player])):full;
     };
     const minMins=rlMIN_MINS(gameSq);
     const gameRows=id=>firstPer((byEv.get(id)||[]).filter(d=>d[E.split]==='Full Game'&&d[E.pos]!=='GK'&&+d[E.mins]>=minMins));
@@ -6256,6 +6308,25 @@ function rpeSess(s){
   const ans=[...pl.values()].map(o=>o.v).filter(v=>v!=null);
   return s._rpe={pl,n:ans.length,avg:rpeMean(ans)};
 }
+/* wellness for a session: the "Wellness" column, whole numbers 1-5, higher = better; blank or 0 = not answered.
+   Everyone who answered counts (part-session players too, like RPE); GKs follow the Excl. GK toggle. */
+function wellSess(s){
+  if(s._well)return s._well;
+  const pl=new Map();s.rows.forEach(d=>{const n=d["Player Full Name"];if(!n)return;const v=wellVal(d);if(!pl.has(n)||(pl.get(n)==null&&v!=null))pl.set(n,v);});
+  const ans=[...pl.values()].filter(v=>v!=null);
+  return s._well={pl,n:ans.length,avg:rpeMean(ans)};
+}
+/* wellness tile under the RPE number (Gordon, 2 Dec 2026). Several sessions = average of the session averages, like RPE. */
+function rpeWellTile(ss){
+  const W=ss.map(wellSess),withW=W.filter(w=>w.avg!=null);
+  let of=0,n=0;W.forEach(w=>{of+=w.pl.size;n+=w.n;});
+  if(!withW.length)return'<div class="rpe-well"><div class="rpe-lbl">Avg wellness</div><div class="rpe-meta">No wellness recorded'+(ss.length>1?' for these sessions':'')+'.</div></div>';
+  const v=rpeMean(withW.map(w=>w.avg)),b=wellBand(v),multi=ss.length>1;
+  const low=[];if(!multi)W[0].pl.forEach((x,nm)=>{if(x!=null&&x<=2)low.push(nm);});
+  let lowN=0;if(multi)W.forEach(w=>w.pl.forEach(x=>{if(x!=null&&x<=2)lowN++;}));
+  const lowTxt=multi?(lowN?'<br><b style="color:#cf4a5e">'+lowN+' low answer'+(lowN>1?'s':'')+' (≤2)</b>':''):(low.length?'<br><b style="color:#cf4a5e">Low (≤2):</b> '+low.map(escA).join(", "):'');
+  return'<div class="rpe-well"><div class="rpe-lbl">Avg wellness</div><div class="rpe-n">'+v.toFixed(1)+'<small> /5</small></div><span class="rpe-band" style="background:'+b.hex+';color:'+b.fg+'">'+b.t+'</span><div class="rpe-meta"><b>'+n+' of '+of+'</b> '+(multi?'answers':'players answered')+(multi?'<br>'+withW.length+' of '+ss.length+' sessions have wellness':'')+lowTxt+'</div></div>';
+}
 function drawRpePanel(list,scopeName,ctxTs){
   const body=document.getElementById("rpeBody");if(!body)return;
   const T=document.getElementById("rpeTitle"),S=document.getElementById("rpeSub");
@@ -6263,12 +6334,12 @@ function drawRpePanel(list,scopeName,ctxTs){
   const DOW=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"],dm=day=>{const x=dayDate(day);return x.getDate()+"/"+(x.getMonth()+1);};
   const yrOf=d=>dayDate(d).getFullYear(),rng=(a,b)=>yrOf(a)===yrOf(b)?fmtRange(a,b)+" "+yrOf(b):dayDate(a).getDate()+" "+MONS[dayDate(a).getMonth()]+" "+yrOf(a)+" – "+dayDate(b).getDate()+" "+MONS[dayDate(b).getMonth()]+" "+yrOf(b);
   const name=scopeName||(ss.length===1?String(ss[0].id).replace(/:.*$/,"").trim()+" · "+fmtDate(dayDate(ss[0].day)):ss.length?rng(ss[0].day,ss[ss.length-1].day):"");
-  T.textContent="Session RPE"+(name?" — "+name:"");
+  T.textContent="Session RPE & Wellness"+(name?" — "+name:"");
   if(!ss.length){S.textContent="";body.innerHTML='<div class="rpe-empty">No sessions match the current filters.</div>';return;}
   const R=ss.map(s=>({s,r:rpeSess(s)})),withA=R.filter(x=>x.r.avg!=null);
   let tot=0,ansN=0;R.forEach(x=>{tot+=x.r.pl.size;ansN+=x.r.n;});
   S.textContent=ss.length+" session"+(ss.length>1?"s":"")+" in view"+(ss.length>1?" · average per session":"")+" · "+(excludeGK?"GKs left out (Excl. GK is on)":"GKs included");
-  if(!withA.length){body.innerHTML='<div class="rpe-empty">No RPE was recorded for the '+(ss.length>1?ss.length+" sessions":"session")+' in view.</div>';return;}
+  if(!withA.length){body.innerHTML='<div class="rpe-empty">No RPE was recorded for the '+(ss.length>1?ss.length+" sessions":"session")+' in view.</div>'+(ss.some(s=>wellSess(s).n)?'<div style="max-width:240px">'+rpeWellTile(ss)+'</div>':'');return;}
   const avg=rpeMean(withA.map(x=>x.r.avg)),band=rpeBand(avg);
   /* columns */
   let groups,how;
@@ -6298,14 +6369,16 @@ function drawRpePanel(list,scopeName,ctxTs){
   svg+='<text x="'+L+'" y="'+(H-4)+'" font-size="9.5" font-family="DM Sans" fill="#7a7a7a">'+(how==="session"?"One column per session":how==="week"?"One column per week (Mon–Sun) · too many sessions to show one by one":"One column per match day")+(lowResp?" · red dot = under half answered":"")+'</text></svg>';
   /* players */
   const P=new Map();R.forEach(x=>x.r.pl.forEach((o,nm)=>{let p=P.get(nm);if(!p)P.set(nm,p={pos:o.pos,a:[],of:0});p.of++;if(o.v!=null)p.a.push(o.v);}));
-  const pls=[...P.entries()].map(([nm,p])=>({nm,pos:p.pos,of:p.of,n:p.a.length,v:rpeMean(p.a)}));
+  const WP=new Map();ss.forEach(s=>wellSess(s).pl.forEach((v,nm)=>{if(v==null)return;if(!WP.has(nm))WP.set(nm,[]);WP.get(nm).push(v);}));
+  const pls=[...P.entries()].map(([nm,p])=>({nm,pos:p.pos,of:p.of,n:p.a.length,v:rpeMean(p.a),w:WP.has(nm)?rpeMean(WP.get(nm)):null}));
   const got=pls.filter(p=>p.v!=null).sort((a,b)=>b.v-a.v||a.nm.localeCompare(b.nm)),miss=pls.filter(p=>p.v==null).sort((a,b)=>b.of-a.of||a.nm.localeCompare(b.nm));
   const multi=ss.length>1,pct=tot?Math.round(ansN/tot*100):0;
+  const wChip=w=>{if(w==null)return'<span class="rpe-v rpe-w" title="No wellness answer" style="background:#f3f2ee;color:#9a9aa1">—</span>';const wb=wellBand(w);return'<span class="rpe-v rpe-w" title="Wellness /5" style="background:'+wb.hex+';color:'+wb.fg+'">'+(multi?w.toFixed(1):w)+'</span>';};
   let hi=null;if(multi)groups.forEach(g=>{if(g.v!=null&&(!hi||g.v>hi.v))hi=g;});
   const meta='<b>'+ansN+' of '+tot+'</b> '+(multi?'answers':'players answered')+' ('+pct+'%)'+(multi?'<br>'+withA.length+' of '+ss.length+' sessions have RPE':'')+(hi&&groups.length>1?'<br>Highest '+(how==="week"?"week":how==="match day"?"":"session")+': <b>'+escA(hi.l1)+(how==="session"?' '+escA(hi.l2):'')+'</b> ('+hi.v.toFixed(1)+')':'');
-  body.innerHTML='<div class="rpe-wrap"><div class="rpe-big"><div class="rpe-lbl">Avg session RPE</div><div class="rpe-n">'+avg.toFixed(1)+'<small> /10</small></div><span class="rpe-band '+band.c+'">'+band.t+'</span><div class="rpe-meta">'+meta+'</div></div>'
+  body.innerHTML='<div class="rpe-wrap"><div class="rpe-big"><div class="rpe-lbl">Avg session RPE</div><div class="rpe-n">'+avg.toFixed(1)+'<small> /10</small></div><span class="rpe-band '+band.c+'">'+band.t+'</span><div class="rpe-meta">'+meta+'</div>'+rpeWellTile(ss)+'</div>'
     +'<div class="rpe-chart">'+svg+'</div></div>'
-    +'<div class="rpe-pl">'+got.map(p=>{const b=rpeBand(p.v);return'<div class="rpe-p">'+imgEl(p.nm,"rava",30)+'<span class="nm"><span class="pp-trigger" data-player="'+escA(p.nm)+'">'+escA(p.nm)+'</span><small>'+escA(p.pos)+(multi?' · answered '+p.n+'/'+p.of:'')+'</small></span><span class="rpe-v '+b.c+'">'+(multi?p.v.toFixed(1):p.v)+'</span></div>';}).join("")+'</div>'
+    +'<div class="rpe-pl-cap">Each player: <b>RPE</b> /10, then <b>wellness</b> /5</div><div class="rpe-pl">'+got.map(p=>{const b=rpeBand(p.v);return'<div class="rpe-p">'+imgEl(p.nm,"rava",30)+'<span class="nm"><span class="pp-trigger" data-player="'+escA(p.nm)+'">'+escA(p.nm)+'</span><small>'+escA(p.pos)+(multi?' · answered '+p.n+'/'+p.of:'')+'</small></span><span class="rpe-v '+b.c+'" title="Session RPE">'+(multi?p.v.toFixed(1):p.v)+'</span>'+wChip(p.w)+'</div>';}).join("")+'</div>'
     +(miss.length?'<div class="rpe-miss"><b>No RPE recorded:</b> '+miss.map(p=>escA(p.nm)+(multi?' (0/'+p.of+')':'')).join(", ")+'</div>':'');
 }
 
@@ -6314,7 +6387,7 @@ function drawRpePanel(list,scopeName,ctxTs){
    page (session RPE, team averages by split, this session against the average of earlier sessions of the same kind)
    and a player page (headshots). Same look as the weekly report, light cover so the two are told apart.
    "Same kind" = sessMatchKey(): type from the title, plus the day for Pre-Season. Graph players = the weekly report's
-   rule (own squad, outfield, completed every split of the session). RPE = outfield who answered (GKs only in the player table); wellness = everyone (29 Nov 2026).
+   rule (own squad, outfield, at least 80% of the usual session minutes — fullSessNames, 2 Dec 2026). RPE = outfield who answered (GKs only in the player table); wellness = everyone (29 Nov 2026).
    (Gordon, 27 Nov 2026.) */
 function rptMode(){const b=document.getElementById('rptModePS');return b&&b.classList.contains('on')?'post':'weekly';}
 function rptSetMode(m){
@@ -6448,15 +6521,13 @@ async function rlPostSessionPages(o){
   const byEv=new Map();allData.forEach(d=>{const id=d[E.evid];if(!id)return;let a=byEv.get(id);if(!a)byEv.set(id,a=[]);a.push(d);});
   const evTs=id=>{const r=(byEv.get(id)||[]).find(d=>tsSet.has(d['Team Session']));return r?r['Team Session']:squad;};
   const firstPer=rows=>{const seen=new Set();return rows.filter(d=>{const n=d[E.player];if(!n||seen.has(n))return false;seen.add(n);return true;});};
-  /* same players as the weekly report's team-load graphs: own squad, outfield, did every split of the session */
+  /* same players as the weekly report's team-load graphs: own squad, outfield, did at least 80% of the session (fullSessNames) */
   const ownSq=d=>{const sq=tsKey(d['Squad']),ts=tsKey(d['Team Session']);return!sq||!ts||tsParts(ts).includes(sq);};
   const trainRows=id=>{
     const rs=byEv.get(id)||[];
     const full=firstPer(rs.filter(d=>d[E.split]==='Full Session'&&d[E.pos]!=='GK'&&rptRow(d)&&ownSq(d)));
-    const names=new Set(full.map(d=>d[E.player])),sp=new Map(),all=new Set();
-    rs.forEach(d=>{const n=d[E.player],x=d[E.split];if(!names.has(n)||!x)return;if(!sp.has(n))sp.set(n,new Set());sp.get(n).add(x);});
-    const cnt=new Map();sp.forEach(s=>s.forEach(x=>cnt.set(x,(cnt.get(x)||0)+1)));cnt.forEach((c,x)=>{if(c*2>=sp.size)all.add(x);});
-    return full.filter(d=>{const s=sp.get(d[E.player]);for(const x of all)if(!s.has(x))return false;return true;});
+    const ok=fullSessNames(full,E.mins,E.player);
+    return ok?full.filter(d=>ok.has(d[E.player])):full;
   };
   const KEYS={dist:E.dist,hsr:E.hsr,spr:E.sprint};
   const colMean=(rows,c)=>{const v=rows.map(d=>+d[c]).filter(x=>!isNaN(x)&&isFinite(x));return v.length?v.reduce((a,b)=>a+b,0)/v.length:null;};
