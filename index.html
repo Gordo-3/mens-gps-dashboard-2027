@@ -172,6 +172,29 @@
     .scope-bar b{background:var(--y);color:#111;font-weight:700;padding:3px 9px;border-radius:3px;}
     .scope-bar button{background:none;border:1px solid var(--border);border-radius:3px;padding:4px 9px;font-family:var(--font-b);font-size:11px;font-weight:600;color:var(--mid);cursor:pointer;}
     .scope-bar button:hover{color:var(--ink);border-color:var(--ink);}
+    /* Speed Zones sub-tab */
+    .sz-spd{font-family:var(--font-m);font-size:10px;color:var(--dim,#9a9aa1);margin-left:2px;}
+    .ld.sz-game{background:#fff!important;border:3px solid var(--y);box-shadow:0 0 0 1px #111;width:12px;height:12px;}
+    .sz-bar{display:flex;height:14px;gap:1px;border-radius:3px;overflow:hidden;min-width:120px;}
+    .sz-bar i{display:block;height:100%;}
+    .sz-tbl td.sz-b{width:42%;padding-right:18px;}
+    .sz-tbl td.sz-nm{font-weight:600;}
+    .sz-tbl td.sz-nm small{display:inline;font-size:10px;font-weight:500;color:var(--mid);margin-left:6px;}
+    .sz-tbl td.sz-part{color:var(--mid);}
+    .sz-row{display:grid;grid-template-columns:minmax(100px,180px) 1fr 112px;gap:12px;align-items:center;margin-bottom:9px;font-size:12px;}
+    .sz-row .nm{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+    .sz-row .nm small{display:block;font-weight:400;color:var(--mid);font-size:10px;}
+    .sz-row .v{font-family:var(--font-m);font-size:11px;text-align:right;color:var(--ink);}
+    .sz-row .v small{display:block;color:var(--mid);font-size:10px;}
+    .sz-chg{display:flex;gap:6px;margin-top:12px;flex-wrap:wrap;}
+    .sz-chg span{font-family:var(--font-m);font-size:11px;padding:4px 7px;border-radius:4px;background:var(--surf2);border:1px solid var(--borderl);display:flex;align-items:center;gap:5px;}
+    .sz-chg i{display:inline-block;width:8px;height:8px;border-radius:2px;}
+    .sz-chg b.dn{color:#b4233a;}
+    .sz-empty{font-size:12px;color:var(--mid);padding:6px 0;}
+    .sz-more{margin-top:6px;background:none;border:1px solid var(--border);border-radius:3px;padding:5px 10px;font-family:var(--font-b);font-size:11px;font-weight:600;color:var(--mid);cursor:pointer;}
+    .sz-more:hover{color:var(--ink);border-color:var(--ink);}
+    .team-two.sz-two{grid-template-columns:minmax(0,1fr) minmax(0,1fr);}
+    @media(max-width:1150px){.team-two.sz-two{grid-template-columns:1fr;}}
     .team-two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:16px;align-items:start;}
     @media(max-width:1150px){.team-two{grid-template-columns:1fr;}}
     .team-two .rnm{width:132px;line-height:1.2;}
@@ -960,6 +983,7 @@
       <button class="mini-tab on" onclick="setTeamMiniTab('players',this)">Players</button>
       <button class="mini-tab" onclick="setTeamMiniTab('gameanalysis',this)">Game Analysis</button>
       <button class="mini-tab" onclick="setTeamMiniTab('training',this)">Training</button>
+      <button class="mini-tab" onclick="setTeamMiniTab('zones',this)">Speed Zones</button>
     </div>
 
     <!-- PLAYERS mini tab -->
@@ -1080,6 +1104,49 @@
           </div>
         </div>
         <div class="tr-top5-grid" id="trTop5Grid"></div>
+      </div>
+    </div>
+
+    <!-- SPEED ZONES mini tab (see drawZones) -->
+    <div class="mini-tab-content" id="mtZones">
+      <div class="panel" id="szPanel">
+        <div class="phd">
+          <div class="pt-wrap"><div class="pt" id="szTitle">Speed Zones</div><div class="ptag" id="szTag"></div></div>
+          <div class="chart-ctrl seg-row">
+            <div class="segc"><label>Zones of</label><div class="seg" data-k="metric"><button data-v="dist">Distance</button><button data-v="hsr">HSR</button></div></div>
+            <div class="segc"><label>Show</label><div class="seg" data-k="show"><button data-v="km">Amount</button><button data-v="pct">% mix</button></div></div>
+            <div class="segc"><label>Group by</label><div class="seg" data-k="group"><button data-v="session">Session</button><button data-v="week">Week</button><button data-v="md">Match day</button></div></div>
+            <div class="segc"><label>Weeks run</label><div class="seg" data-k="wk"><button data-v="cal">Mon–Sun</button><button data-v="g2g">Game to game</button></div></div>
+            <div class="segc"><label>Sessions</label><div class="seg" data-k="type"><button data-v="game">Games</button><button data-v="training">Training</button><button data-v="both">Both</button></div></div>
+          </div>
+        </div>
+        <div class="phd" style="margin-bottom:.3rem">
+          <div class="leg" id="szLeg" style="margin:0"></div>
+          <div class="chart-ctrl" style="margin-left:auto">
+            <span class="ctrl-toggle active" id="ctrlSzAvg" onclick="szToggleAvg()"><span class="ctrl-dot"></span>Rolling avg</span>
+            <span class="ctrl-toggle active" id="ctrlZonesExclGK" onclick="toggleExclGK()"><span class="ctrl-dot"></span>Excl. GK</span>
+          </div>
+        </div>
+        <div class="cw" id="szWrap" style="height:360px"><canvas id="szc"></canvas></div>
+        <div class="chart-note" id="szNote"></div>
+      </div>
+      <div class="scope-bar" id="szScope" style="display:none">Panels below show <b id="szScopeName"></b><button type="button" onclick="szClearSel()">✕ Back to everything in view</button></div>
+      <div class="panel" id="szPlayersPanel">
+        <div class="phd">
+          <div class="pt-wrap"><div class="pt">Player Zone Split</div><div class="ptag" id="szPlTag"></div></div>
+          <div class="chart-ctrl"><div class="segc"><label>Sort by</label><div class="seg" data-k="sort"><button data-v="tot">Total</button><button data-v="hsr">HSR</button><button data-v="z3">% Z3+</button></div></div></div>
+        </div>
+        <div class="tbl-scroll"><table class="st-tbl sz-tbl" id="szPlayers"></table></div>
+      </div>
+      <div class="team-two sz-two">
+        <div class="panel" id="szDrillPanel">
+          <div class="phd"><div class="pt-wrap"><div class="pt">Zone Mix by Drill</div><div class="ptag" id="szDrTag"></div></div></div>
+          <div id="szDrills"></div>
+        </div>
+        <div class="panel" id="szHalfPanel">
+          <div class="phd"><div class="pt-wrap"><div class="pt">1st Half v 2nd Half</div><div class="ptag" id="szHfTag"></div></div></div>
+          <div id="szHalves"></div>
+        </div>
       </div>
     </div>
   </div>
@@ -2022,7 +2089,7 @@ function onTrLine(){let a=+document.getElementById("trLineMin").value,b=+documen
 function onTrRk(){let a=+document.getElementById("trRkMin").value,b=+document.getElementById("trRkMax").value;if(a>b){const t=a;a=b;b=t;}trRkMin=a;trRkMax=b;document.getElementById("trRkLbl").textContent=a+" – "+b+" min";document.getElementById("trRkFill").style.cssText="left:"+((a/120)*100)+"%;width:"+((b-a)/120*100)+"%";go();}
 function toggleExclGK(){
   excludeGK=!excludeGK;
-  ["ctrlExclGK","ctrlGameExclGK","ctrlTrExclGK"].forEach(id=>{const el=document.getElementById(id);if(el)el.classList.toggle("active",excludeGK);});
+  ["ctrlExclGK","ctrlGameExclGK","ctrlTrExclGK","ctrlZonesExclGK"].forEach(id=>{const el=document.getElementById(id);if(el)el.classList.toggle("active",excludeGK);});
   const trCb=document.getElementById("trExclGK");if(trCb)trCb.checked=excludeGK;
   if(curTab==="tracking"&&trackView==="heatmap")drawHeatmap();else go();
 }
@@ -2050,6 +2117,7 @@ function setTeamMiniTab(t,btn){
   const el=document.getElementById(key);if(el)el.classList.add("on");
   if(t==="training"){buildTrSessDrop();drawTrSplits();}
   if(t==="gameanalysis"){renderGameEvDrop(1,"");renderGameEvDrop(2,"");drawGame();}
+  if(t==="zones")drawZones();
 }
 function updateTeamEmptyState(){
   if(curTab!=="team")return;
@@ -2349,7 +2417,7 @@ function go(){
   const uniqEvs=new Set(data.map(d=>d["Event ID"]));
   const uniqPlayers=new Set(data.map(d=>d["Player Full Name"]));
   document.getElementById("vsub").textContent=uniqPlayers.size+" players · "+uniqEvs.size+" sessions in view";
-  if(curTab==="team")drawTeam(data);
+  if(curTab==="team"){drawTeam(data);drawZones();}
   else if(curTab==="player")drawPlayer(data);
   else if(curTab==="tracking")drawTracking();
   else drawH2H();
@@ -2681,6 +2749,225 @@ function teamPanels(data,scope,all,ctxTs){
   /* RPE: everything in view (not just the last session), or the clicked bar */
   drawRpePanel(scope?scope.list:all.filter(s=>s.isGame?TV.type!=="training":TV.type!=="game"),scope?scope.name:"",ctxTs);
 }
+/* ===================== SPEED ZONES sub-tab (Gordon, 6 Dec 2026) =====================
+   Catapult Top Speed Zones: Z1 0–3.6, Z2 3.6–10.8, Z3 10.8–19.8, Z4 19.8–25.2, Z5 25.2+ km/h.
+   In the sheet Z1–Z5 add up to Distance, Z4+Z5 = HSR and Z5 = Sprint, so each zone column is run through the same rules
+   as the Players chart (full splits only, 80% session rule, own-squad rows, same-day slots, Excl. GK).
+   "Zones of" Distance shows Z1–Z5; HSR shows Z4 and Z5. One colour per zone, cool to hot, checked so next-door zones
+   stay apart for all three common types of colourblindness. Games get a yellow outline round the whole column.
+   With Week + Both, training and the game sit side by side (T / G) instead of stacked.
+   The panels below follow the chart's filters and the clicked column. */
+const SZ_N=["Z1 Walk","Z2 Jog","Z3 Run","Z4 High-speed","Z5 Sprint"];
+const SZ_S=["0–3.6","3.6–10.8","10.8–19.8","19.8–25.2","25.2+"];
+const SZ_C=["#c4dcec","#2e8b57","#f28c28","#c62f4a","#5b2a86"];
+const ZV={metric:"dist",show:"km",group:"week",wk:"cal",type:"both",sort:"tot",avg:true,sel:null,drAll:false};
+const SZ_DRILLS=12; /* drills shown before "show all" */
+let zci=null,_szColsFor=null,_szCols=null;
+/* the five zone columns, found by name ("Z1 Distance  (km)" has a double space in the sheet) */
+function szCols(){
+  if(_szColsFor===allData)return _szCols;
+  _szColsFor=allData;_szCols=null;
+  const r=allData.find(d=>Object.keys(d).some(k=>/^Z\s*1\s*Distance/i.test(k)));if(!r)return null;
+  const out=[];Object.keys(r).forEach(k=>{const m=/^Z\s*([1-5])\s*Distance/i.exec(k);if(m)out[+m[1]-1]=k;});
+  if(out.filter(Boolean).length===5)_szCols=out;
+  return _szCols;
+}
+function szSeg(){
+  document.querySelectorAll("#mtZones .seg").forEach(seg=>seg.querySelectorAll("button").forEach(b=>b.classList.toggle("on",b.dataset.v===ZV[seg.dataset.k])));
+  const w=document.querySelector('#mtZones .seg[data-k="wk"]');if(w)w.classList.toggle("off",ZV.group!=="week");
+  const a=document.getElementById("ctrlSzAvg");if(a)a.classList.toggle("active",ZV.avg);
+}
+document.addEventListener("click",e=>{const b=e.target.closest("#mtZones .seg button");if(!b)return;const k=b.parentElement.dataset.k;ZV[k]=b.dataset.v;if(k==="type"||k==="group"||k==="wk")ZV.sel=null;drawZones();});
+function szToggleAvg(){ZV.avg=!ZV.avg;drawZones();}
+function szClearSel(){ZV.sel=null;drawZones();}
+function szDrAll(){ZV.drAll=!ZV.drAll;drawZones();}
+function szMode(){const dist=ZV.metric==="dist";return{dist,zi:dist?[0,1,2,3,4]:[3,4],mu:dist?"km":"m",f:dist?1:1000,pct:ZV.show==="pct"};}
+/* yellow game outlines, T / G letters, totals above the columns */
+const szDeco={id:"szDeco",afterDatasetsDraw(c){
+  const x=c.ctx,ys=c.scales.y,xs=c.scales.x;x.save();
+  (c.$cols||[]).forEach(col=>{
+    if(col.x==null||!col.h)return;
+    const top=ys.getPixelForValue(col.h),bot=ys.getPixelForValue(0),l=col.x-col.w/2;
+    if(col.game){x.globalAlpha=col.a==null?1:col.a;x.lineJoin="round";
+      if(col.w>=12){x.strokeStyle="#111";x.lineWidth=1;x.strokeRect(l-4,top-4,col.w+8,bot-top+4);x.strokeStyle=TC.y;x.lineWidth=3;x.strokeRect(l-2,top-2,col.w+4,bot-top+2);}
+      else{x.strokeStyle="#111";x.lineWidth=.75;x.strokeRect(l-2.5,top-2.5,col.w+5,bot-top+2.5);x.strokeStyle=TC.y;x.lineWidth=2;x.strokeRect(l-1,top-1,col.w+2,bot-top+1);}
+      x.globalAlpha=1;}
+    if(col.letter){x.fillStyle=col.game?TC.ink:TC.mut;x.font="700 10px Archivo,'DM Sans',sans-serif";x.textAlign="center";x.textBaseline="top";x.fillText(col.letter,col.x,ys.bottom+4);}
+  });
+  const T=c.$tops||[],dense=T.length>26,veryDense=T.length>46;
+  T.forEach(t=>{
+    if(t.total==null||(veryDense&&!t.flag))return;
+    const px=xs.getPixelForValue(t.i),py=ys.getPixelForValue(t.h)-(t.game?9:5),sub=(dense&&!t.flag)?"":t.sub;
+    x.textAlign="center";x.textBaseline="bottom";x.lineJoin="round";x.lineWidth=4;x.strokeStyle=TC.card;
+    if(sub){x.font="700 9.5px Archivo,'DM Sans',sans-serif";x.fillStyle=t.flag?TC.loss:TC.mut;x.strokeText(sub,px,py);x.fillText(sub,px,py);}
+    x.font=(dense?"12px":"15px")+" 'Bebas Neue',sans-serif";x.fillStyle=TC.ink;const ty=py-(sub?12:0),s=fmtNum(t.total);x.strokeText(s,px,ty);x.fillText(s,px,ty);
+  });
+  x.restore();
+}};
+function drawZones(){
+  if(curTab!=="team"||curTeamMiniTab!=="zones")return;
+  szSeg();
+  if(zci){zci.destroy();zci=null;}
+  const C=szCols(),noteEl=document.getElementById("szNote"),legEl=document.getElementById("szLeg");
+  const head=(a,b)=>{document.getElementById("szTitle").textContent=a;document.getElementById("szTag").textContent=b||"";};
+  if(!C){head("Speed Zones","");legEl.innerHTML="";noteEl.textContent="This season's sheet has no Z1–Z5 Distance columns, so there are no speed zones to show.";szPanels(null,[]);return;}
+  const{dist,zi,mu,f,pct}=szMode(),u=pct?"%":mu,mName=dist?"Distance":"HSR";
+  const wantG=ZV.type!=="training",wantT=ZV.type!=="game";
+  const all=teamSessions(teamBaseRows()),sessions=all.filter(s=>s.isGame?wantG:wantT),ctxTs=teamCtxTs(all);
+  if(!sessions.length){head(mName+" Zones","");legEl.innerHTML="";noteEl.textContent="No sessions match the current filters.";szPanels(null,[]);return;}
+  const tot=z=>z?zi.reduce((a,i)=>a+(z[i]||0)*f,0):null;
+  const val=(z,i)=>{if(!z)return null;if(!pct)return(z[i]||0)*f;const t=zi.reduce((a,k)=>a+(z[k]||0),0);return t?(z[i]||0)/t*100:0;};
+  const sZ=s=>C.map(c=>sessVal(s,c)||0);
+  const lZ=(list,mode)=>list.length?C.map(c=>aggSess(list,c,mode)||0):null;
+  const dimA=k=>ZV.sel!=null&&k!==ZV.sel?.25:1;
+  const zSets=(Z,stack,al,thick)=>zi.map(i=>({label:SZ_N[i],data:Z.map(z=>val(z,i)),backgroundColor:Z.map((_,j)=>tcFade(SZ_C[i],al[j])),borderColor:TC.card,borderWidth:{top:1},borderSkipped:"bottom",stack,maxBarThickness:thick,order:2}));
+  let labels=[],ds=[],cols=[],tops=[],info=[],keys=[],scopes=[],title="",note="",grouped=false,rotate=false,sub="";
+  if(ZV.group==="session"){
+    rotate=true;keys=sessions.map(s=>s.id);
+    scopes=sessions.map(s=>({name:String(s.id).replace(/:.*$/,"").trim()+(s.e.date?" · "+fmtDate(s.e.date):""),list:[s]}));
+    const Z=sessions.map(sZ),T=Z.map(tot),al=keys.map(dimA);
+    labels=sessions.map(s=>evShort(s.id,ctxTs));
+    ds=zSets(Z,"s",al,18);
+    if(ZV.avg&&!pct){const roll=sessions.map((s,i)=>{const w=[];for(let j=i;j>=0&&s.day-sessions[j].day<=30;j--)w.push(T[j]);return w.length?w.reduce((a,b)=>a+b,0)/w.length:null;});
+      ds.push({label:"30-day rolling avg",type:"line",data:roll,borderColor:TC.ink,borderWidth:2,pointRadius:0,pointHoverRadius:3,backgroundColor:"transparent",tension:.25,spanGaps:true,order:1});}
+    info=sessions.map((s,i)=>({name:scopes[i].name,z:Z[i]}));
+    cols=sessions.map((s,i)=>({i,stack:"s",game:s.isGame,a:al[i],h:pct?100:T[i]}));
+    tops=pct?[]:sessions.map((s,i)=>({i,total:T[i],h:T[i],game:s.isGame}));
+    title=mName+" Zones per Session";sub="squad average per session";
+    note="Each column is one session's squad average, split into speed zones. Training counts players who did at least "+Math.round(FULL_SESS_PCT*100)+"% of the session; games count players over the minimum minutes.";
+  }else if(ZV.group==="md"){
+    const tagged=sessions.map(s=>({s,md:s.isGame?"MD":evMd(s.id,ctxTs)})).filter(x=>x.md);
+    const B=MD_ORDER.map(k=>({k,ss:tagged.filter(x=>x.md===k).map(x=>x.s)})).filter(b=>b.ss.length);
+    if(!B.length){head(mName+" Zones by Match Day","");legEl.innerHTML="";noteEl.textContent="No sessions in view sit close enough to a game to get a match-day label.";szPanels(null,sessions);return;}
+    keys=B.map(b=>b.k);scopes=B.map(b=>({name:"All "+b.k+" sessions ("+slotCount(b.ss)+")",list:b.ss}));
+    const Z=B.map(b=>lZ(b.ss,"avg")),T=Z.map(tot),al=keys.map(dimA);
+    labels=B.map(b=>{const n=slotCount(b.ss);return[b.k,b.k==="MD"?"Game":b.k.indexOf("+")>0?"after a game":"before a game",n+" session"+(n===1?"":"s")];});
+    ds=zSets(Z,"s",al,72);
+    info=B.map((b,i)=>({name:scopes[i].name,z:Z[i]}));
+    cols=B.map((b,i)=>({i,stack:"s",game:b.k==="MD",a:al[i],h:pct?100:T[i]}));
+    tops=pct?[]:B.map((b,i)=>({i,total:T[i],h:T[i],game:b.k==="MD"}));
+    title=mName+" Zones by Match Day";sub="squad average per session"+(ctxTs?" · "+ctxTs+" fixtures":"");
+    note="The average session for each day around the game, lined up using the squad's real game dates. The high-speed zones (crimson and purple) should drop away towards the game.";
+  }else{
+    const g2g=ZV.wk==="g2g",unitW=g2g?"game week":"week",P=teamPeriods(sessions,ctxTs,ZV.wk);
+    keys=P.map(p=>p.key);scopes=P.map(p=>({name:p.full,list:p.sessions}));labels=P.map(p=>p.tick);
+    const trZ=P.map(p=>{const l=p.sessions.filter(s=>!s.isGame);return l.length?lZ(l,"total"):null;});
+    const gmZ=P.map(p=>{const l=p.sessions.filter(s=>s.isGame);return l.length?lZ(l,"total"):null;});
+    const T=P.map((p,i)=>p.sessions.length?(tot(trZ[i])||0)+(tot(gmZ[i])||0):null);
+    const al=P.map((p,i)=>(p.partial?.45:1)*dimA(keys[i]));
+    grouped=wantT&&wantG&&sessions.some(s=>s.isGame)&&sessions.some(s=>!s.isGame);
+    if(wantT)ds.push(...zSets(trZ,grouped?"T":"s",al,grouped?30:44));
+    if(wantG)ds.push(...zSets(gmZ,grouped?"G":"s",al,grouped?30:44));
+    if(ZV.avg&&!pct&&!grouped){
+      const roll=T.map((_,i)=>{if(P[i].partial||i<3)return null;const w=T.slice(i-3,i+1);if(w.some(v=>!v))return null;return w.reduce((a,b)=>a+b,0)/4;});
+      ds.push({label:"4-"+unitW.replace(" ","-")+" average",type:"line",data:roll,borderColor:TC.ink,borderWidth:2,pointRadius:0,pointHoverRadius:4,backgroundColor:"transparent",tension:.25,spanGaps:false,order:1});}
+    info=P.map((p,i)=>({name:p.full,tr:trZ[i],gm:gmZ[i]}));
+    P.forEach((p,i)=>{
+      if(trZ[i])cols.push({i,stack:grouped?"T":"s",game:false,letter:grouped?"T":"",a:al[i],h:pct?100:tot(trZ[i])});
+      if(gmZ[i])cols.push({i,stack:grouped?"G":"s",game:true,letter:grouped?"G":"",a:al[i],h:pct?100:tot(gmZ[i])});});
+    if(!pct)tops=P.map((p,i)=>{const t=T[i];if(!t)return null;
+      const o={i,total:t,game:!!gmZ[i],h:grouped?Math.max(tot(trZ[i])||0,tot(gmZ[i])||0):t};
+      if(p.partial){o.sub="so far";return o;}
+      if(!i||!T[i-1]||P[i-1].partial)return o;
+      if(g2g&&(p.days<6||P[i-1].days<6))return o;
+      const pc=(t-T[i-1])/T[i-1]*100;o.sub=(pc>=0?"+":"−")+Math.abs(pc).toFixed(0)+"%"+(pc>15?" ▲":"");o.flag=pc>15;return o;});
+    title=g2g?mName+" Zones per Game Week":"Weekly "+mName+" Zones";sub="total per player, squad average";
+    note=grouped
+      ?"Each "+unitW+" shows training (T) and the game (G) side by side, each split into speed zones. The number above each pair is the "+unitW+"'s total per player and its change on the one before; a jump above 15% is flagged in red. The rolling-average line is off here because no single column shows the "+unitW+" total."
+      :"Each column is the "+unitW+"'s total per player (squad average), split into speed zones. The label is the change on the "+unitW+" before; a jump above 15% is flagged in red.";
+    if(P.some(p=>p.partial))note+=" The current "+unitW+" is drawn lighter because it is not finished.";
+  }
+  if(pct)note+=" % mix: every column is scaled to 100%, so you compare intensity rather than volume.";
+  head(title,pct?"share of each column":sub+" · "+mu);
+  const leg=zi.slice().reverse().map(i=>'<span class="li"><span class="ld" style="background:'+SZ_C[i]+'"></span>'+SZ_N[i]+'<span class="sz-spd">'+SZ_S[i]+' km/h</span></span>');
+  if(wantG&&sessions.some(s=>s.isGame))leg.push('<span class="li"><span class="ld sz-game"></span>Game</span>');
+  ds.filter(d=>d.type==="line"&&d.data.some(v=>v!=null)).forEach(d=>leg.push('<span class="li"><span class="ld ln" style="background:'+TC.ink+'"></span>'+d.label+'</span>'));
+  legEl.innerHTML=leg.join("");
+  const maxV=pct?100:Math.max(1,...tops.filter(Boolean).map(t=>t.h||0));
+  document.getElementById("szWrap").style.height=rotate?"380px":"360px";
+  const side=it=>{const c=info[it.dataIndex],st=it.dataset.stack;return st==="G"||(st!=="T"&&c&&!c.tr&&c.gm)?"G":"T";};
+  const pick=it=>{const c=info[it.dataIndex];if(!c)return null;return ZV.group==="week"?(side(it)==="G"?c.gm:c.tr):c.z;};
+  zci=new Chart(document.getElementById("szc"),{type:"bar",data:{labels,datasets:ds},plugins:[szDeco],options:{
+    responsive:true,maintainAspectRatio:false,animation:false,layout:{padding:{top:4}},
+    interaction:{mode:"nearest",axis:"x",intersect:false},
+    onClick:(e,els)=>{if(!els.length)return;const i=els[0].index;if(!scopes[i]||!scopes[i].list.length)return;ZV.sel=ZV.sel===keys[i]?null:keys[i];drawZones();},
+    onHover:(e,els)=>{if(e.native&&e.native.target)e.native.target.style.cursor=els.length?"pointer":"default";},
+    plugins:{legend:{display:false},tooltip:{...tt(),footerColor:"#bbb",bodyFont:{family:"'DM Mono',monospace",size:11},footerFont:{family:"'DM Mono',monospace",size:10,weight:400},
+      filter:(it,idx)=>idx===0,
+      callbacks:{
+        title:t=>{const c=info[t[0].dataIndex];if(!c)return"";return c.name+(ZV.group==="week"?" · "+(side(t[0])==="G"?"Game":"Training"):"");},
+        label:()=>null,
+        afterBody:t=>{const z=pick(t[0]);if(!z)return[];const s=zi.reduce((a,i)=>a+(z[i]||0),0);
+          return zi.slice().reverse().map(i=>SZ_N[i].padEnd(14)+" "+fmtNum((z[i]||0)*f).padStart(6)+" "+mu+"  "+String(s?Math.round((z[i]||0)/s*100):0).padStart(3)+"%");},
+        footer:t=>{const z=pick(t[0]);if(!z)return[];const i=t[0].dataIndex,o=["Total "+fmtNum(tot(z))+" "+mu,"HSR (Z4+Z5) "+Math.round(((z[3]||0)+(z[4]||0))*1000)+" m · Sprint (Z5) "+Math.round((z[4]||0)*1000)+" m"];
+          if(scopes[i]){const g=side(t[0])==="G",l=ZV.group==="week"?scopes[i].list.filter(s=>s.isGame===g):scopes[i].list,n=slotCount(l);if(n>1)o.push(n+" sessions");}
+          return o;}}}},
+    scales:{x:{stacked:true,grid:{display:false},border:{color:TC.grid},ticks:{font:{size:10},color:TC.mut,padding:grouped?18:4,maxRotation:rotate?50:0,minRotation:rotate?50:0,autoSkip:true,autoSkipPadding:rotate?4:10}},
+      y:{stacked:true,beginAtZero:true,max:pct?100:undefined,suggestedMax:maxV*1.18,grid:{color:TC.grid},border:{display:false},ticks:{font:{size:10},color:TC.dim,maxTicksLimit:6,callback:v=>pct?v+"%":v},title:{display:true,text:u,font:{size:10},color:TC.dim}}}}});
+  const metas=zci.data.datasets.map((d,k)=>({d,m:zci.getDatasetMeta(k)})).filter(o=>o.d.type!=="line");
+  cols.forEach(col=>{const o=metas.find(o=>o.d.stack===col.stack&&o.m.data[col.i]);if(!o)return;const el=o.m.data[col.i];col.x=el.x;col.w=el.width;});
+  zci.$cols=cols;zci.$tops=tops.filter(Boolean);zci.update("none");
+  const si=ZV.sel!=null?keys.indexOf(ZV.sel):-1;if(ZV.sel!=null&&si<0)ZV.sel=null;
+  noteEl.textContent=note+" Click a column to focus the panels below on it.";
+  szPanels(si>=0?scopes[si]:null,sessions);
+}
+/* the three panels: player split, drill mix, 1st v 2nd half — all from the sessions in view (or the clicked column) */
+function szPanels(scope,sessions){
+  const bar=document.getElementById("szScope");if(bar){bar.style.display=scope?"flex":"none";if(scope)document.getElementById("szScopeName").textContent=scope.name;}
+  const C=szCols(),list=scope?scope.list:sessions,{dist,zi,mu,f,pct}=szMode();
+  const plEl=document.getElementById("szPlayers"),drEl=document.getElementById("szDrills"),hfEl=document.getElementById("szHalves");
+  const empty=m=>'<div class="sz-empty">'+m+'</div>';
+  if(!C||!list.length){plEl.innerHTML='<tbody><tr><td class="sz-part">'+(C?"No sessions in view.":"No zone columns in this sheet.")+'</td></tr></tbody>';drEl.innerHTML=empty(C?"No sessions in view.":"");hfEl.innerHTML=empty(C?"No sessions in view.":"");
+    ["szPlTag","szDrTag","szHfTag"].forEach(id=>{document.getElementById(id).textContent="";});return;}
+  const zsum=z=>zi.reduce((a,i)=>a+(z[i]||0),0);
+  const bars=(z,scale)=>'<div class="sz-bar">'+zi.map(i=>{const w=scale?(z[i]||0)/scale*100:0;return w>0?'<i style="width:'+w.toFixed(2)+'%;background:'+SZ_C[i]+'" title="'+SZ_N[i]+": "+Math.round((z[i]||0)*1000)+' m"></i>':"";}).join("")+'</div>';
+  const nG=slotCount(list.filter(s=>s.isGame)),nT=slotCount(list.filter(s=>!s.isGame));
+  /* 1. players: average per session, training counts the 80%-rule players only */
+  const P=new Map();
+  list.forEach(s=>s.rows.forEach(d=>{const n=d["Player Full Name"];if(!n)return;if(s.cnt&&!s.cnt.has(n))return;
+    let p=P.get(n);if(!p)P.set(n,p={n,pos:d["Position"]||"",z:[0,0,0,0,0],k:0,g:0});
+    C.forEach((c,i)=>{const v=nv(d[c]);if(!isNaN(v))p.z[i]+=v;});p.k++;if(s.isGame)p.g++;}));
+  const rows=[...P.values()].filter(p=>p.k).map(p=>({...p,z:p.z.map(v=>v/p.k)}));
+  const all5=z=>z.reduce((a,b)=>a+b,0),key={tot:p=>zsum(p.z),hsr:p=>p.z[3]+p.z[4],z3:p=>{const a=all5(p.z);return a?(p.z[2]+p.z[3]+p.z[4])/a:0;}}[ZV.sort]||(p=>zsum(p.z));
+  rows.sort((a,b)=>key(b)-key(a));
+  const pm=Math.max(0,...rows.map(p=>zsum(p.z)));
+  document.getElementById("szPlTag").textContent=rows.length+" players · average per session"+(nG&&nT?" (games and training together; pick Games or Training above to split them)":"")+" · "+[nG?nG+" game"+(nG>1?"s":""):"",nT?nT+" training":""].filter(Boolean).join(" + ")+(pct?" · bars show each player's own mix":"");
+  plEl.innerHTML=rows.length?'<thead><tr><th>Player</th><th>Zones</th><th>'+(dist?"Distance":"HSR")+'<small>'+mu+' / session</small></th><th>Z3+<small>% of distance</small></th><th>HSR<small>m</small></th><th>Sprint<small>m</small></th><th>Sessions</th></tr></thead><tbody>'+
+    rows.map(p=>{const a=all5(p.z);return '<tr><td class="sz-nm">'+escA(p.n)+(p.pos?'<small>'+escA(p.pos)+'</small>':"")+'</td><td class="sz-b">'+bars(p.z,pct?zsum(p.z):pm)+'</td><td><b>'+fmtNum(zsum(p.z)*f)+'</b></td><td class="mono">'+(a?Math.round((p.z[2]+p.z[3]+p.z[4])/a*100):0)+'%</td><td class="mono">'+Math.round((p.z[3]+p.z[4])*1000)+'</td><td class="mono">'+Math.round(p.z[4]*1000)+'</td><td class="mono">'+(nG&&nT?(p.g?p.g+" G":"")+(p.g&&p.k-p.g?" · ":"")+(p.k-p.g?(p.k-p.g)+" T":""):p.k)+'</td></tr>';}).join("")+'</tbody>'
+    :'<tbody><tr><td class="sz-part">No players in view.</td></tr></tbody>';
+  /* 2. drills: every drill split of the training sessions in view, for the players in view */
+  const trList=list.filter(s=>!s.isGame),D=new Map();
+  trList.forEach(s=>{const names=new Set(s.rows.map(d=>d["Player Full Name"]));
+    (ROWS_BY_EV.get(s.id)||[]).forEach(d=>{const sp=String(d["Split Name"]||"").trim();if(!sp||/^full (session|game)$/i.test(sp))return;
+      if(!names.has(d["Player Full Name"])||!ownSquadRow(d))return;if(excludeGK&&d["Position"]==="GK")return;
+      const m=nv(d["Mins Played"]);if(!(m>0))return;const z=C.map(c=>nv(d[c])||0);if(!z.some(v=>v>0))return;
+      const k=sp.toLowerCase();let o=D.get(k);if(!o)D.set(k,o={name:sp,z:[0,0,0,0,0],mins:0,ev:new Set()});
+      z.forEach((v,i)=>{o.z[i]+=v;});o.mins+=m;o.ev.add(s.day);});});
+  const dr=[...D.values()].map(o=>({...o,mpm:all5(o.z)*1000/o.mins,hpm:(o.z[3]+o.z[4])*1000/o.mins})).sort((a,b)=>b.hpm-a.hpm||b.mpm-a.mpm);
+  document.getElementById("szDrTag").textContent=nT?"% of each drill's "+(dist?"distance":"HSR")+" · sorted by HSR per minute · "+nT+" training session"+(nT>1?"s":""):"";
+  drEl.innerHTML=!nT?empty("No training sessions in view. Pick Training or Both above, or click a week with training.")
+    :!dr.length?empty("The training sessions in view have no drill splits.")
+    :dr.slice(0,ZV.drAll?dr.length:SZ_DRILLS).map(o=>'<div class="sz-row"><div class="nm">'+escA(o.name)+'<small>'+o.ev.size+' session'+(o.ev.size>1?"s":"")+'</small></div>'+bars(o.z,zsum(o.z))+'<div class="v">'+o.mpm.toFixed(1)+' m/min<small>HSR '+o.hpm.toFixed(1)+' m/min</small></div></div>').join("")
+      +(dr.length>SZ_DRILLS?'<button type="button" class="sz-more" onclick="szDrAll()">'+(ZV.drAll?"Show top "+SZ_DRILLS:"Show all "+dr.length+" drills")+'</button>':"");
+  /* 3. halves: only players who played most of BOTH halves (at least 80% of that half's median minutes in the game),
+     so a sub who came on late doesn't drag the 2nd half down; then averaged per player in each half */
+  const gms=list.filter(s=>s.isGame),H=[[0,0,0,0,0],[0,0,0,0,0]],Hn=[0,0];
+  const med=a=>{const b=a.slice().sort((x,y)=>x-y);return b.length?(b.length%2?b[(b.length-1)/2]:(b[b.length/2-1]+b[b.length/2])/2):0;};
+  gms.forEach(s=>{const ok=new Set(s.rows.map(d=>d["Player Full Name"])),pl=new Map();
+    (ROWS_BY_EV.get(s.id)||[]).forEach(d=>{const sp=String(d["Split Name"]||"").toLowerCase(),h=sp.includes("1st half")?0:sp.includes("2nd half")?1:-1;if(h<0)return;
+      const n=d["Player Full Name"];if(!n||!ok.has(n)||!ownSquadRow(d))return;if(excludeGK&&d["Position"]==="GK")return;
+      let o=pl.get(n);if(!o)pl.set(n,o=[null,null]);o[h]=d;});
+    const m=[0,1].map(h=>med([...pl.values()].map(o=>o[h]?nv(o[h]["Mins Played"]):NaN).filter(v=>v>0)));
+    pl.forEach(o=>{if(!o[0]||!o[1])return;if(!(nv(o[0]["Mins Played"])>=FULL_SESS_PCT*m[0]&&nv(o[1]["Mins Played"])>=FULL_SESS_PCT*m[1]))return;
+      [0,1].forEach(h=>{C.forEach((c,i)=>{const v=nv(o[h][c]);if(!isNaN(v))H[h][i]+=v;});Hn[h]++;});});});
+  document.getElementById("szHfTag").textContent=gms.length?"players who played most of both halves · "+Hn[0]+" player-games · "+nG+" game"+(nG>1?"s":""):"";
+  if(!gms.length)hfEl.innerHTML=empty("No games in view. Pick Games or Both above, or click a game.");
+  else if(!Hn[0]||!Hn[1])hfEl.innerHTML=empty("No player in the games in view played most of both halves, or the games have no half splits.");
+  else{const h=H.map((z,j)=>z.map(v=>v/Hn[j])),mx=Math.max(zsum(h[0]),zsum(h[1]));
+    hfEl.innerHTML=[["1st half",h[0]],["2nd half",h[1]]].map(([n,z])=>'<div class="sz-row"><div class="nm">'+n+'</div>'+bars(z,pct?zsum(z):mx)+'<div class="v">'+fmtNum(zsum(z)*f)+' '+mu+'<small>'+(dist?"HSR "+Math.round((z[3]+z[4])*1000):"Sprint "+Math.round(z[4]*1000))+' m</small></div></div>').join("")+
+      '<div class="sz-chg">'+zi.map(i=>{const a=h[0][i],b=h[1][i];if(!a)return"";const c=(b-a)/a*100;return '<span><i style="background:'+SZ_C[i]+'"></i>'+SZ_N[i]+' <b class="'+(c<=-5?"dn":"")+'">'+(c>=0?"+":"−")+Math.abs(c).toFixed(0)+'%</b></span>';}).join("")+'</div>';}
+}
+
 /* season baselines per player and per position, from the full splits only */
 let _base=null;
 function baseIdx(){
