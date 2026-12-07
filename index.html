@@ -1508,6 +1508,7 @@
         <select class="rpt-sel" id="rptTrPlayers" onchange="rptSavePrefs()"></select>
       </div>
       <label class="rpt-opt" id="rptExtraOpt"><input type="checkbox" id="rptExtra" checked onchange="rptSavePrefs()"><span>Add players' extra sessions this week <span class="rpt-hint">— other groups, training only, on the Training · Player Performance page</span></span></label>
+      <label class="rpt-opt" id="rptTrialsOpt"><input type="checkbox" id="rptTrials" onchange="rptSavePrefs()"><span>Include trial games in the season trend <span class="rpt-hint">— games named T01, T02…</span></span></label>
     </div>
     <div class="rpt-footer">
       <span class="rpt-progress" id="rptProgress"></span>
@@ -3623,7 +3624,7 @@ function closeReportModal(){document.getElementById('rptModal').classList.remove
    Games and training sessions are listed from the ticked team sessions. */
 function rptTsSel(){return[...document.querySelectorAll('.rptTsCb:checked')].map(c=>c.value);}
 function rptPref(k,def){try{const v=localStorage.getItem(k);return v==null?def:v;}catch(e){return def;}}
-function rptSavePrefs(){try{const p=document.getElementById('rptTrPlayers');if(p&&p.value)localStorage.setItem('gps_rpt_trp',p.value);localStorage.setItem('gps_rpt_extra',document.getElementById('rptExtra').checked?'1':'0');}catch(e){}}
+function rptSavePrefs(){try{const p=document.getElementById('rptTrPlayers');if(p&&p.value)localStorage.setItem('gps_rpt_trp',p.value);localStorage.setItem('gps_rpt_extra',document.getElementById('rptExtra').checked?'1':'0');localStorage.setItem('gps_rpt_trials',document.getElementById('rptTrials').checked?'1':'0');}catch(e){}}
 function rptBuildSquads(){
   /* own-squad team sessions (same names as the Squad column) plus combined ones like "MYL 18/MSnr 20" */
   const sqs=new Set(allData.map(d=>d['Squad']).filter(Boolean));
@@ -3631,6 +3632,7 @@ function rptBuildSquads(){
   const prev=new Set(rptTsSel());
   document.getElementById('rptTsList').innerHTML=list.map(t=>'<label class="rpt-ts-item'+(isCombinedTs(t)?' combo':'')+'"><input type="checkbox" class="rptTsCb" value="'+escA(t)+'"'+(prev.has(t)||list.length===1?' checked':'')+' onchange="rptBuildEvents()"><span>'+t+'</span></label>').join('');
   document.getElementById('rptExtra').checked=rptPref('gps_rpt_extra','1')!=='0';
+  document.getElementById('rptTrials').checked=rptPref('gps_rpt_trials','0')==='1';
   rptBuildEvents();
 }
 function rptSetTs(list){document.querySelectorAll('.rptTsCb').forEach(c=>{c.checked=list.includes(c.value);});rptBuildEvents();}
@@ -6117,7 +6119,7 @@ function rlTrendSVG(cfg){
   const pts=cfg.vals.map((v,i)=>`${xP(i).toFixed(1)},${yP(v).toFixed(1)}`);
   const ay=yP(avg);
   s+=`<defs><linearGradient id="g${cfg.id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${cfg.color}" stop-opacity=".15"/><stop offset="1" stop-color="${cfg.color}" stop-opacity="0"/></linearGradient></defs>`;
-  s+=`<path d="M${axL},${pBot} L${pts.join(' L')} L${axR},${pBot} Z" fill="url(#g${cfg.id})"/>`;
+  if(n>1) s+=`<path d="M${axL},${pBot} L${pts.join(' L')} L${axR},${pBot} Z" fill="url(#g${cfg.id})"/>`; /* one game = just the dot */
   s+=`<line x1="${axL}" y1="${ay.toFixed(1)}" x2="${axR}" y2="${ay.toFixed(1)}" stroke="${RL.loss}" stroke-width="1.3" stroke-dasharray="6,4" opacity=".7"/>`;
   s+=`<path d="M${pts.join(' L')}" fill="none" stroke="${cfg.color}" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>`;
   cfg.vals.forEach((v,i)=>{const x=xP(i),y=yP(v),k=(v===Math.max(...cfg.vals));
@@ -6130,17 +6132,18 @@ function rlTrendSVG(cfg){
     const r=cfg.results[i],rc=r==='W'?RL.win:r==='L'?RL.loss:RL.draw,sc=cfg.scores&&cfg.scores[i];
     if(o.logoB64){ s+=`<image href="${o.logoB64}" xlink:href="${o.logoB64}" x="${(x-11).toFixed(1)}" y="${chY}" width="22" height="22" preserveAspectRatio="xMidYMid meet"/>`; }
     else{ s+=`<rect x="${(x-19).toFixed(1)}" y="${chY}" width="38" height="22" rx="5" fill="${RL.inset}" stroke="rgba(0,0,0,.10)"/><text x="${x.toFixed(1)}" y="${(chY+15).toFixed(1)}" text-anchor="middle" font-family="${RL.FB}" font-weight="700" font-size="11" fill="${RL.mut}">${o.code}</text>`; }
-    if(sc) s+=`<text x="${x.toFixed(1)}" y="${(chY+33).toFixed(1)}" text-anchor="middle" font-family="${RL.FB}" font-weight="700" font-size="9" fill="${rc}">${sc}</text>`;});
+    if(sc||o.trial) s+=`<text x="${x.toFixed(1)}" y="${(chY+33).toFixed(1)}" text-anchor="middle" font-family="${RL.FB}" font-weight="700" font-size="9" fill="${sc?rc:RL.mut}">${[o.trial,sc].filter(Boolean).join(' · ')}</text>`;});
   return s+'</svg>';
 }
 function rlTrendPage(ctx,rTop,title,panels,page){
+  const tr=panels[0].opps.filter(o=>o.trial).length,rd=panels[0].opps.length-tr;
   const panel=p=>{
     const avg=p.vals.length?p.vals.reduce((a,b)=>a+b,0)/p.vals.length:null;
     return `<div style="flex:1;background:#fff;border:1px solid ${RL.hair};border-left:3px solid ${RL.y};border-radius:9px;box-shadow:0 1px 2px rgba(0,0,0,.04);padding:8px 14px;display:flex;flex-direction:column">
-    <div style="display:flex;align-items:baseline;gap:11px;margin-bottom:2px"><span style="font-family:${RL.FB};font-size:10px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:${RL.mut}">${p.label}</span><span style="font-family:${RL.FB};font-size:10px;color:${RL.dim}">${p.unit}</span>${avg!=null?`<span style="margin-left:auto;font-family:${RL.FB};font-size:11px;font-weight:700;letter-spacing:.04em;color:${RL.loss}">SEASON AVG ${avg.toFixed(p.dp)}</span>`:''}</div>
+    <div style="display:flex;align-items:baseline;gap:11px;margin-bottom:2px"><span style="font-family:${RL.FB};font-size:10px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:${RL.mut}">${p.label}</span><span style="font-family:${RL.FB};font-size:10px;color:${RL.dim}">${p.unit}</span>${avg!=null?`<span style="margin-left:auto;font-family:${RL.FB};font-size:11px;font-weight:700;letter-spacing:.04em;color:${RL.loss}">${!tr?'SEASON AVG':rd?'AVG INCL. TRIALS':'TRIALS AVG'} ${avg.toFixed(p.dp)}</span>`:''}</div>
     <div style="flex:1">${rlTrendSVG({id:p.id,h:170,plotBot:118,dp:p.dp,color:p.color,vals:p.vals,results:p.results,scores:p.scores,opps:p.opps})}</div></div>`;
   };
-  return rlShell(`${rlMast(ctx,'SEASON TREND · MATCH BY MATCH',rTop,'In-season rounds only')}
+  return rlShell(`${rlMast(ctx,'SEASON TREND · MATCH BY MATCH',rTop,!tr?'In-season rounds only':rd?'In-season rounds and trial games (T)':'Trial games only')}
     <div style="flex:1;display:flex;flex-direction:column;padding:18px 28px 8px;gap:12px;min-height:0">
       <div style="display:flex;align-items:center;justify-content:space-between">${rlSecTitle(title)}
         <div style="display:flex;gap:16px;font-family:${RL.FB};font-size:11px;font-weight:600"><span style="color:${RL.win}">● Win</span><span style="color:${RL.draw}">● Draw</span><span style="color:${RL.loss}">● Loss</span></div></div>
@@ -6287,6 +6290,85 @@ function rlLoadPage(ctx,m,page){
         <span style="font-family:${RL.FB};font-size:9.5px;color:${RL.dim};text-align:right">Players counted: did at least 80% of the session${hasGame?' · '+m.minMins+'+ min in the game':''}</span></div></div>
     ${rlFoot(ctx,page)}`);
 }
+/* ---- WEEKLY VOLUME (coach report): average distance + HSR per Mon-Sun week, training and game stacked ----
+   Training session = own-squad outfield players who did >=80% of it (fullSessNames); game = outfield over the minimum minutes.
+   Week = those session averages added up, i.e. the load of a player who did every session.
+   Same-day sessions are one slot; a session logged twice for a player counts once; one-player sessions (rehab) are left out.
+   Every session in the sheet up to the report's last day counts, ticked or not, so the weeks compare fairly. (Gordon, 7 Dec 2026) */
+const RL_WEEKS=8;
+function rlWeeksModel(gameOk,rptRow,endDate,minMins){
+  const E=RPT_COLS,wkOf=day=>day-((dayDate(day).getDay()+6)%7),endDay=dayNo(endDate),endWk=wkOf(endDay);
+  const own=d=>{const sq=tsKey(d['Squad']),ts=tsKey(d['Team Session']);return!sq||!ts||tsParts(ts).includes(sq);};
+  const slots=new Map();
+  ROWS_BY_EV.forEach((rs,id)=>{
+    const e=EVX.get(id);if(!e||e.day==null||e.day>endDay)return;
+    let rows=rs.filter(d=>d[E.split]===(e.isGame?'Full Game':'Full Session')&&d[E.pos]!=='GK'&&(e.isGame?gameOk(d['Team Session']):tagOf(d)==='training'&&rptRow(d)&&own(d)));
+    if(new Set(rows.map(d=>d[E.player])).size<2)return;
+    if(e.isGame)rows=rows.filter(d=>+d[E.mins]>=minMins);
+    else{const ok=fullSessNames(rows,E.mins,E.player);if(ok)rows=rows.filter(d=>ok.has(d[E.player]));}
+    if(!rows.length)return;
+    const k=e.day+(e.isGame?'g':'t');let s=slots.get(k);if(!s)slots.set(k,s={day:e.day,isGame:e.isGame,codes:[],pl:new Map(),sig:new Set()});
+    if(e.isGame)s.codes.push(e.code.replace(/^([RT])0/,'$1'));
+    rows.forEach(d=>{const n=d[E.player],dist=+d[E.dist]||0,hsr=+d[E.hsr]||0,g=n+'|'+dist.toFixed(3)+'|'+hsr.toFixed(1);if(s.sig.has(g))return;s.sig.add(g);
+      const p=s.pl.get(n)||{dist:0,hsr:0};p.dist+=dist;p.hsr+=hsr;s.pl.set(n,p);});
+  });
+  const wk=new Map();
+  slots.forEach(s=>{const f=wkOf(s.day);let w=wk.get(f);if(!w)wk.set(f,w={from:f,nT:0,games:[],t:{dist:0,hsr:0},g:{dist:0,hsr:0}});
+    const b=s.isGame?w.g:w.t;['dist','hsr'].forEach(m=>{let t=0;s.pl.forEach(p=>t+=p[m]);b[m]+=t/s.pl.size;});
+    if(s.isGame)w.games.push(...s.codes);else w.nT++;});
+  if(!wk.has(endWk))return null;
+  const first=Math.min(...wk.keys()),all=[];
+  for(let f=first;f<=endWk;f+=7){const w=wk.get(f)||{from:f,empty:true,nT:0,games:[],t:{dist:0,hsr:0},g:{dist:0,hsr:0}};w.no=(f-first)/7+1;all.push(w);}
+  /* marker: average of the (up to) 4 weeks before, weeks off left out; needs at least 2 */
+  all.forEach((w,i)=>{const p=all.slice(Math.max(0,i-4),i).filter(x=>!x.empty);w.ref=p.length>=2?{dist:p.reduce((a,x)=>a+x.t.dist+x.g.dist,0)/p.length,hsr:p.reduce((a,x)=>a+x.t.hsr+x.g.hsr,0)/p.length}:null;w.refN=p.length;w.prev=i&&!all[i-1].empty?all[i-1]:null;});
+  return{weeks:all.slice(-RL_WEEKS),minMins};
+}
+function rlWeeksPage(ctx,m,rTop,page){
+  const W=m.weeks,n=W.length,now=W[n-1],FB=RL.FB.replace(/"/g,"'"),PW=866,L=46,slot=(PW-L)/Math.max(n,3),cxOf=i=>L+slot*(i+.5);
+  const dm=x=>{const d=dayDate(x);return d.getDate()+'/'+(d.getMonth()+1);};
+  const tot=(w,k)=>w.t[k]+w.g[k],pc=(a,b)=>b>0?Math.round((a/b-1)*100):null;
+  const arrow=p=>p==null?'—':p>0?'▲ '+p+'%':p<0?'▼ '+(-p)+'%':'= 0%';
+  const svg=(k,dp)=>{
+    const H=262,T=26,B=228,mx=Math.max(...W.map(w=>Math.max(tot(w,k),w.ref?w.ref[k]:0)),.001)*1.06;
+    const raw=mx/5,p=Math.pow(10,Math.floor(Math.log10(raw))),st=[1,2,2.5,5,10].map(x=>x*p).find(x=>x>=raw),top=Math.ceil(mx/st)*st,y=v=>B-v/top*(B-T),bw=Math.min(66,slot*.6);
+    let s=`<svg viewBox="0 0 ${PW} ${H}" width="${PW}" height="${H}" xmlns="http://www.w3.org/2000/svg" style="display:block">`;
+    s+=`<rect x="${(cxOf(n-1)-slot/2+3).toFixed(1)}" y="0" width="${(slot-6).toFixed(1)}" height="${H}" rx="7" fill="${RL.inset}"/>`;
+    for(let t=0;t<=top+1e-9;t+=st)s+=`<line x1="${L}" y1="${y(t).toFixed(1)}" x2="${PW}" y2="${y(t).toFixed(1)}" stroke="#000" stroke-opacity="${t?.07:.25}"/><text x="${L-8}" y="${(y(t)+3.5).toFixed(1)}" text-anchor="end" font-family="${FB}" font-size="10" fill="${RL.mut}">${+t.toFixed(2)}</text>`;
+    W.forEach((w,i)=>{const cx=cxOf(i),x=cx-bw/2;
+      if(w.empty){s+=`<text x="${cx}" y="${B-9}" text-anchor="middle" font-family="${FB}" font-size="10" font-weight="600" fill="${RL.mut}">No sessions</text>`;return;}
+      const v=tot(w,k),yt=y(w.t[k]),yv=y(v),hasT=w.t[k]>0,hasG=w.g[k]>0;
+      const cap=(y0,y1,c)=>{const r=Math.min(4,Math.max(0,y1-y0));return`<path d="M${x},${y1} V${y0+r} Q${x},${y0} ${x+r},${y0} H${x+bw-r} Q${x+bw},${y0} ${x+bw},${y0+r} V${y1} Z" fill="${c}"/>`;};
+      const yr=w.ref?y(w.ref[k]):null;
+      /* the value sits mid-segment, or in the bigger part when the red marker crosses there */
+      const mid=(y0,y1)=>{const c=(y0+y1)/2;if(yr==null||yr<=y0||yr>=y1||Math.abs(yr-c)>12)return c;return yr-y0>y1-yr?Math.min(c,yr-13):Math.max(c,yr+13);};
+      const seg=(y0,y1,val,c)=>y1-y0>=15?`<text x="${cx}" y="${(mid(y0,y1)+4.5).toFixed(1)}" text-anchor="middle" font-family="${FB}" font-size="12" font-weight="600" fill="${c}">${val.toFixed(dp)}</text>`:'';
+      if(hasT)s+=hasG?`<rect x="${x}" y="${yt}" width="${bw}" height="${B-yt}" fill="${RL.ink2}"/>`:cap(yt,B,RL.ink2);
+      if(hasG)s+=cap(yv,hasT?yt-2:B,RL.y);
+      if(hasT&&hasG)s+=seg(yt,B,w.t[k],'#fff')+seg(yv,yt-2,w.g[k],RL.ink);
+      if(w.ref){s+=`${yr>yv?`<line x1="${x}" y1="${yr}" x2="${x+bw}" y2="${yr}" stroke="#fff" stroke-width="4.5"/>`:''}<line x1="${x-9}" y1="${yr}" x2="${x+bw+9}" y2="${yr}" stroke="${RL.loss}" stroke-width="2.2" stroke-dasharray="5,3"/>`;}
+      const ly=Math.min(yv,w.ref&&y(w.ref[k])<yv&&yv-y(w.ref[k])<26?y(w.ref[k]):yv)-6;
+      s+=`<text x="${cx}" y="${ly.toFixed(1)}" text-anchor="middle" font-family="Bebas Neue" font-size="23" fill="${RL.ink}">${v.toFixed(dp)}</text>`;
+      if(w.prev)s+=`<text x="${cx}" y="${B+21}" text-anchor="middle" font-family="${FB}" font-size="11.5" font-weight="700" fill="${i===n-1?RL.ink:RL.mut}">${arrow(pc(v,tot(w.prev,k)))}</text>`;
+    });
+    return s+'</svg>';
+  };
+  const strip=`<div style="display:flex;margin-left:${16+L}px;width:${PW-L}px">${W.map((w,i)=>`<div style="flex:0 0 ${slot}px;text-align:center;line-height:1.3"><div style="font-family:${RL.FD};font-size:19px;letter-spacing:.05em;color:${RL.ink}">${i===n-1?`<span style="background:${RL.y};padding:2px 8px;border-radius:3px">WEEK ${w.no}</span>`:'WEEK '+w.no}</div>
+     <div style="font-size:10.5px;font-weight:600;color:${RL.mut};margin-top:2px">${dm(w.from)} – ${dm(w.from+6)}</div><div style="font-size:10.5px;font-weight:700;color:${RL.ink2};white-space:nowrap">${w.empty?'—':[w.nT?w.nT+' training':'',w.games.join(', ')].filter(Boolean).join(' · ')}</div></div>`).join('')}</div>`;
+  const row=(a,b)=>`<div style="display:flex;justify-content:space-between;align-items:baseline;padding:7px 0;border-top:1px solid ${RL.hair}"><span style="font-size:11px;font-weight:500;color:${RL.mut}">${a}</span><span style="font-size:13px;font-weight:700;color:${RL.ink}">${b}</span></div>`;
+  const panel=(k,label,unit,dp)=>{const v=tot(now,k);return`<div style="display:flex;background:#fff;border:1px solid ${RL.hair};border-radius:10px;padding:10px 16px 6px;box-shadow:0 1px 2px rgba(0,0,0,.04)">
+     <div style="flex:0 0 ${PW}px">${svg(k,dp)}</div>
+     <div style="flex:1;padding:4px 0 0 20px"><div style="font-family:${RL.FD};font-size:21px;letter-spacing:.06em;line-height:1;color:${RL.ink}">${label}</div>
+      <div style="font-size:10.5px;font-weight:600;color:${RL.mut};margin-top:4px">This week, per player</div>
+      <div style="font-family:${RL.FD};font-size:58px;line-height:1;color:${RL.ink};margin:10px 0 8px;white-space:nowrap">${v.toFixed(dp)}<span style="font-size:22px;color:${RL.mut};margin-left:4px">${unit}</span></div>
+      ${row('vs last week',now.prev?arrow(pc(v,tot(now.prev,k))):'—')}${row('vs '+(now.ref?now.refN:4)+'-wk avg',now.ref?arrow(pc(v,now.ref[k])):'—')}${row(now.games.length>1?'From games':'From the game',now.g[k]?Math.round(now.g[k]/v*100)+'%':'No game')}</div></div>`;};
+  const sq=c=>`<span style="width:12px;height:12px;border-radius:2px;background:${c}"></span>`,it=(a,b)=>`<span style="display:flex;align-items:center;gap:6px">${a}${b}</span>`;
+  return rlShell(`${rlMast(ctx,'WEEKLY VOLUME · TRAINING + GAME',rTop,'Squad average per player · outfield')}
+    <div style="flex:1;display:flex;flex-direction:column;padding:12px 28px 8px;gap:9px;min-height:0">
+      <div style="display:flex;justify-content:space-between;align-items:center">${rlSecTitle('WEEK TO WEEK · DISTANCE & HSR')}<div style="display:flex;gap:18px;font-size:11px;font-weight:600;color:${RL.mut}">${it(sq(RL.y),'Game')}${it(sq(RL.ink2),'Training')}${W.some(w=>w.ref)?it(`<span style="width:20px;border-top:2px dashed ${RL.loss}"></span>`,now.refN<4?'Average of the weeks before (up to 4)':'Average of the 4 weeks before'):''}${it('<b>▲▼</b>','Change from last week')}</div></div>
+      ${strip}${panel('dist','DISTANCE','km',1)}${panel('hsr','HIGH-SPEED RUNNING','m',0)}
+      <div style="font-size:9.5px;color:${RL.mut};text-align:right">Week = each session's average added up · Players counted: did at least 80% of the session · ${m.minMins}+ min in the game</div></div>
+    ${rlFoot(ctx,page)}`);
+}
 /* team average for one split: the players who did it (minutes and distance above 0), and a real 0 (no sprints) counts.
    rlAvg below drops every 0, which pushed split averages for HSR / sprint up. */
 function rlAvgDid(rows,col){const v=rows.filter(r=>+r[RPT_COLS.mins]>0&&+r[RPT_COLS.dist]>0).map(r=>nv(r[col])).filter(x=>!isNaN(x)&&isFinite(x));return v.length?v.reduce((a,b)=>a+b,0)/v.length:null;}
@@ -6340,8 +6422,18 @@ async function generateReport(){
     const id=d[RPT_COLS.evid]||'', tag=(d[RPT_COLS.tags]||'').toLowerCase().trim();
     return tag==='game'&&/^R\d+/i.test(id)&&d['Team Session']===gameSq&&(d._date||0)<=gameDate;
   }).map(d=>d[RPT_COLS.evid]))]);
+  /* season trend games: rounds, plus trial games ("T01 …") when the tick box is on. The cover form stays rounds only.
+     A trial can be logged under a combined team session ("MYL 18/MSnr 20") one week and "MSnr 20" the next, so the squad
+     named in the title decides when both titles have one; otherwise the team session must match. (Gordon, 7 Dec 2026) */
+  const inclTrials=document.getElementById('rptTrials').checked;
+  const titleSq=id=>{const m=String(id||'').split(/\bvs\b/i)[0].match(/\b(?:MYL|MSnr|M)\s*(\d{2}|1st)s?\b/i);return m?m[1].toLowerCase():'';};
+  const sameTrialSq=(id,ts)=>{const a=titleSq(id),b=titleSq(gameId);return a&&b?a===b:ts===gameSq;};
+  const trialEvs=!hasGame||!inclTrials?[]:[...new Set(allData.filter(d=>isTrialGame(d[RPT_COLS.evid])&&(d._date||0)<=gameDate&&sameTrialSq(d[RPT_COLS.evid],d['Team Session'])).map(d=>d[RPT_COLS.evid]))];
+  const trendRows=id=>allData.filter(d=>d[RPT_COLS.evid]===id&&d[RPT_COLS.split]==='Full Game'&&d[RPT_COLS.pos]!=='GK'&&+d[RPT_COLS.mins]>=rlMIN_MINS(gameSq));
+  /* a game where nobody reached the minimum minutes has no average, so it is left out (it used to plot as 0) */
+  const trendEvs=sortByDate([...new Set([...roundEvs,...trialEvs])]).filter(id=>trendRows(id).length);
   const oppLogos={};
-  await Promise.all(roundEvs.map(id=>rlLogo(id).then(b=>{oppLogos[id]=b;})));
+  await Promise.all([...new Set([...roundEvs,...trendEvs])].map(id=>rlLogo(id).then(b=>{oppLogos[id]=b;})));
   const resultOf=id=>{const r=allData.find(d=>d[RPT_COLS.evid]===id&&d[RPT_COLS.result]);return r?String(r[RPT_COLS.result]).trim().toUpperCase().slice(-1):'';};
   const scoreOf=id=>{const r=allData.find(d=>d[RPT_COLS.evid]===id&&d[RPT_COLS.result]);return r?prScore(r).score:'';};
   const hasResults=roundEvs.some(id=>resultOf(id));
@@ -6377,10 +6469,10 @@ async function generateReport(){
   };
   const trendPanels=(pairs)=>pairs.map((m,i)=>{
     const vals=[],opps=[],results=[],scores=[];
-    roundEvs.forEach(id=>{
-      const rows=allData.filter(d=>d[RPT_COLS.evid]===id&&d[RPT_COLS.split]==='Full Game'&&d[RPT_COLS.pos]!=='GK'&&+d[RPT_COLS.mins]>=rlMIN_MINS(gameSq));
+    trendEvs.forEach(id=>{
+      const rows=trendRows(id);
       const a=rlAvg(rows,m.key); vals.push(a==null?0:a);
-      opps.push({code:(id.match(/vs (.+?):/)||[])[1]?.slice(0,3).toUpperCase()||'?',logoB64:oppLogos[id]||null});
+      opps.push({code:(id.match(/vs (.+?):/)||[])[1]?.slice(0,3).toUpperCase()||'?',logoB64:oppLogos[id]||null,trial:isTrialGame(id)?gameCode(id):''});
       results.push(resultOf(id));
       scores.push(scoreOf(id));
     });
@@ -6484,6 +6576,13 @@ async function generateReport(){
   if(readyS.length) pages.push(rlReady(ctx,readyS,'Page '+(pages.length+1)));
   /* team load by session: straight after the RPE page (coach report, only when training sessions are ticked) */
   if(!isPlayerPDF&&trainIds.length){const lm=rlLoadModel();if(lm)pages.push(rlLoadPage(ctx,lm,'Page '+(pages.length+1)));}
+  /* weekly volume, straight after team load (coach report). Games: the ticked team sessions, and only those sharing a squad
+     with the picked game, so two squads' games in one week are not added together */
+  if(!isPlayerPDF&&maxD){
+    const gp=hasGame?tsParts(gameSq):null,gameOk=ts=>tsSet.has(ts)&&(!gp||tsParts(ts).some(x=>gp.includes(x)));
+    const wm=rlWeeksModel(gameOk,rptRow,maxD,rlMIN_MINS(gameSq));
+    if(wm)pages.push(rlWeeksPage(ctx,wm,squad+' · Week ending '+maxD.getDate()+'/'+(maxD.getMonth()+1),'Page '+(pages.length+1)));
+  }
 
   /* GAME SECTION (left out when no game is picked) */
   if(hasGame){
@@ -6510,9 +6609,11 @@ async function generateReport(){
     const rows=['Full Game','1st Half','2nd Half'].map(sp=>{const r=allData.filter(d=>d[RPT_COLS.evid]===gameId&&d[RPT_COLS.split]===sp&&d[RPT_COLS.pos]!=='GK');return[sp,...mc.map(c=>rlFmt(rlAvgDid(r,c),c===RPT_COLS.dist?1:c===RPT_COLS.spd?1:0))];});
     pages.push(rlTable(ctx,'GAME · TEAM AVERAGES',gameSq+' · '+gameLabel,'No GK','TEAM AVERAGES · BY SPLIT',[{label:'Mins',unit:'min'},{label:'Distance',unit:'km'},{label:'Work Rate',unit:'m/min'},{label:'HSR',unit:'m'},{label:'Sprint',unit:'m'},{label:'Top Speed',unit:'km/h'},{label:'Hard Acc',unit:'#'},{label:'Hard Dec',unit:'#'}],rows,'Page '+(pages.length+1),'Full Game','SPLIT'));
   }
-  /* season trend (2 pages) */
+  /* season trend (2 pages; left out when there is no game to plot) */
+  if(trendEvs.length){
   pages.push(rlTrendPage(ctx,gameSq,'DISTANCE & WORK RATE',trendPanels([{key:RPT_COLS.dist,label:'Avg Distance',unit:'km',dp:1,color:RL.ink},{key:RPT_COLS.wr,label:'Avg Work Rate',unit:'m/min',dp:0,color:'#2563eb'}]),'Page '+(pages.length+1)));
   pages.push(rlTrendPage(ctx,gameSq,'HSR & SPRINT DISTANCE',trendPanels([{key:RPT_COLS.hsr,label:'Avg HSR',unit:'m',dp:0,color:RL.ink},{key:RPT_COLS.sprint,label:'Avg Sprint',unit:'m',dp:0,color:'#2563eb'}]),'Page '+(pages.length+1)));
+  }
   } /* end game section */
 
   /* TRAINING SECTION */
@@ -6680,7 +6781,7 @@ function rptMode(){const b=document.getElementById('rptModePS');return b&&b.clas
 function rptSetMode(m){
   const post=m==='post';
   document.getElementById('rptModeWk').classList.toggle('on',!post);document.getElementById('rptModePS').classList.toggle('on',post);
-  ['rptGameField','rptExtraOpt','rptPlayerPDFLbl'].forEach(id=>{const el=document.getElementById(id);if(el)el.style.display=post?'none':'';});
+  ['rptGameField','rptExtraOpt','rptTrialsOpt','rptPlayerPDFLbl'].forEach(id=>{const el=document.getElementById(id);if(el)el.style.display=post?'none':'';});
   const h=document.getElementById('rptModeHint');if(h)h.textContent=post?'Training sessions only. One cover, then a summary page and a player page for each ticked session.':'Game and training week, as before.';
   try{localStorage.setItem('gps_rpt_mode',post?'post':'weekly');}catch(e){}
 }
