@@ -1746,6 +1746,11 @@ function dayDate(n){const x=new Date(_EPOCH);x.setDate(x.getDate()+n);return x;}
 let EVX=new Map(),TSG=new Map(),ROWS_BY_EV=new Map(),_mdCache=new Map(),FIRST_DATE=new Map();
 const PHASES=[["pre","Pre-season"],["trial","Trials"],["in","In-season"]];
 let selPhases=new Set(PHASES.map(p=>p[0]));
+/* ESTIMATED SESSIONS: when the GPS units were not available, one row of a similar session's squad average is pasted in
+   (Position "EST", e.g. "Squad Estimate"). Those sessions get a * wherever they are named, and a note says what the * means. (Gordon, 13 Dec 2026) */
+function isEstRow(d){return String(d["Position"]||"").trim().toUpperCase()==="EST";}
+function isEstEv(id){const e=EVX.get(id);return!!(e&&e.est);}
+const EST_NOTE="* Estimated: no GPS that day, a similar session's squad average is used.";
 function buildModel(){
   EVX=new Map();TSG=new Map();ROWS_BY_EV=new Map();_mdCache=new Map();FIRST_DATE=new Map();
   allData.forEach(d=>{const id=d["Event ID"];if(!FIRST_DATE.has(id))FIRST_DATE.set(id,d._date);});
@@ -1757,7 +1762,7 @@ function buildModel(){
     const byTs=new Map();rows.forEach(r=>{const k=tsKey(r["Team Session"]);if(!k)return;if(!byTs.has(k))byTs.set(k,new Set());byTs.get(k).add(r["Player Full Name"]);});
     const main=mode(r=>tsKey(r["Team Session"]))||"";
     const tss=[...byTs.keys()].filter(k=>k===main||byTs.get(k).size>=5);
-    EVX.set(id,{id,tag,isGame,kind:isGame?gameKind(id):null,code:isGame?gameCode(id):"",opp:isGame?oppOf(id):"",date:t!=null?new Date(t):null,day:t!=null?dayNo(new Date(t)):null,ts:main,tss});
+    EVX.set(id,{id,est:rows.some(isEstRow),tag,isGame,kind:isGame?gameKind(id):null,code:isGame?gameCode(id):"",opp:isGame?oppOf(id):"",date:t!=null?new Date(t):null,day:t!=null?dayNo(new Date(t)):null,ts:main,tss});
   });
   EVX.forEach(e=>{if(!e.isGame||e.day==null)return;e.tss.forEach(ts=>{if(!TSG.has(ts))TSG.set(ts,{games:[],firstRound:null});TSG.get(ts).games.push(e);});});
   /* a combined session ("MYL 18/MSnr 20") takes the games of the squads in it, so its sessions still get MD labels and phases */
@@ -1807,7 +1812,7 @@ function evShort(id,ts,noMd){
   const lower=String(id).toLowerCase();
   const type=lower.includes("conditioning")?"Conditioning":lower.includes("regen")?"Regenerate":lower.includes("tactical")?"Tactical":PRESEASON_RE.test(lower)?"Pre-Season":"Training";
   const ds=e.date?fmtDate(e.date).replace(/\/\d{4}/,""):"";const md=noMd?null:evMd(id,ts);
-  return(md?md+" ":"")+type+(ds?" "+ds:"");
+  return(md?md+" ":"")+type+(ds?" "+ds:"")+(e.est?" *":"");
 }
 function evBadgeTxt(ev){const e=EVX.get(ev.id);if(e&&e.isGame)return e.kind==="round"?"R":e.kind==="trial"?"TRIAL":"G";return ev.tag==="training"?"TR":"";}
 function evBadgeCls(ev){const e=EVX.get(ev.id);if(e&&e.isGame)return e.kind==="trial"?"ev-trial":"ev-g";return ev.tag==="training"?"ev-tr":"";}
@@ -1893,7 +1898,7 @@ function renderEvItems(evs,checkedSet){
     const isC=cur.has(ev.id);
     const bc=evBadgeCls(ev);
     const bt=evBadgeTxt(ev);
-    return'<label class="ck-item"><input type="checkbox" class="evcb" value="'+escA(ev.id)+'" '+(isC?"checked":"")+" onchange=\"onEvChange()\"><span>"+ev.id+(ev.dateStr?' <span class="ck-item-sub">'+ev.dateStr+evMdTxt(ev.id)+'</span>':"")+(bt?'</span><span class="ev-tag '+bc+'" style="margin-left:auto">'+bt+'</span>':'</span>')+'</label>';
+    return'<label class="ck-item"><input type="checkbox" class="evcb" value="'+escA(ev.id)+'" '+(isC?"checked":"")+" onchange=\"onEvChange()\"><span>"+ev.id+(isEstEv(ev.id)?' <b title="Estimated: no GPS that day">*</b>':"")+(ev.dateStr?' <span class="ck-item-sub">'+ev.dateStr+evMdTxt(ev.id)+'</span>':"")+(bt?'</span><span class="ev-tag '+bc+'" style="margin-left:auto">'+bt+'</span>':'</span>')+'</label>';
   }).join("");
   _reSearch("evSrch",filterEvSb);
 }
@@ -2014,7 +2019,7 @@ function getH2HEvents(side){
 function renderH2HEvents(side,q){
   const evs=getH2HEvents(side).filter(ev=>!q||ev.id.toLowerCase().includes(q.toLowerCase())||ev.dateStr.includes(q));
   const cur=h2hState[side].event;
-  document.getElementById("evList"+side).innerHTML=evs.length?evs.map(ev=>{const bc=evBadgeCls(ev);const bt=evBadgeTxt(ev);return'<label class="ck-item-lt"><input type="radio" name="ev-h2h-'+side+'" value="'+escA(ev.id)+'" '+(ev.id===cur?"checked":"")+" onchange=\"pickH2HEvent('"+side+"',this.value)\"><span>"+ev.id+(ev.dateStr?' <span style="font-size:10px;color:var(--mid)">'+ev.dateStr+'</span>':"")+(bt?'</span><span class="ev-tag '+bc+'" style="margin-left:auto">'+bt+'</span>':'</span>')+'</label>';}).join(""):'<div style="padding:8px;font-size:12px;color:var(--mid)">Select a player first</div>';
+  document.getElementById("evList"+side).innerHTML=evs.length?evs.map(ev=>{const bc=evBadgeCls(ev);const bt=evBadgeTxt(ev);return'<label class="ck-item-lt"><input type="radio" name="ev-h2h-'+side+'" value="'+escA(ev.id)+'" '+(ev.id===cur?"checked":"")+" onchange=\"pickH2HEvent('"+side+"',this.value)\"><span>"+ev.id+(isEstEv(ev.id)?' <b title="Estimated: no GPS that day">*</b>':"")+(ev.dateStr?' <span style="font-size:10px;color:var(--mid)">'+ev.dateStr+'</span>':"")+(bt?'</span><span class="ev-tag '+bc+'" style="margin-left:auto">'+bt+'</span>':'</span>')+'</label>';}).join(""):'<div style="padding:8px;font-size:12px;color:var(--mid)">Select a player first</div>';
 }
 function pickH2HEvent(side,evId){
   h2hState[side].event=evId;
@@ -2514,9 +2519,12 @@ function teamClearSel(){TV.sel=null;go();}
 /* rows for the load chart: every sidebar filter except Split and Minutes, then the full splits only */
 /* Team tab = TEAM load: a row counts only when the player's own squad matches the session's Team Session
    (MYL 18 in "MYL 18" yes; in "MYL 18/MSnr 20" yes, combined; in "MSnr 20" no, that is training/playing up).
-   Extra sessions with other groups still count in Squad Status, player tables and the Weekly report player page. */
+   Extra sessions with other groups still count in Squad Status, player tables and the Weekly report player page.
+   Games are not affected: everyone who played a game counts in it (see ownSquadRow). */
 let _teamLeftOut=0,_teamExtra=new Map(); /* player -> Map(event id -> day) of the sessions left out (with another group) */
-function ownSquadRow(d){if(!SEASON.combinedNames)return true;const sq=tsKey(d["Squad"]),ts=tsKey(d["Team Session"]);if(!sq||!ts)return true;return tsParts(ts).includes(sq);}
+/* Games are the exception (Gordon, 13 Dec 2026): a player who played up in another squad's game really played in it, so game rows
+   always count (Last Game, team bars, Speed Zones, RPE), the same as Player Rankings and the Weekly Volume page. Training keeps the rule. */
+function ownSquadRow(d){if(!SEASON.combinedNames)return true;{const e=EVX.get(d["Event ID"]);if(e?e.isGame:tagOf(d)==="game")return true;}const sq=tsKey(d["Squad"]),ts=tsKey(d["Team Session"]);if(!sq||!ts)return true;return tsParts(ts).includes(sq);}
 function teamBaseRows(){
   _teamLeftOut=0;_teamExtra=new Map();
   const sq=gck("sqcb"),ts=gck("tscb"),ckP=gck("pcb"),ckPos=gck("poscb"),ckEv=gck("evcb");
@@ -2642,6 +2650,7 @@ function teamPeriods(sessions,ctxTs,mode){
     p.days=p.to-p.from+1;p.partial=p.to>=today&&p.from<=today;p.range=fmtRange(p.from,p.to);
     if(mode==="g2g"){p.tick=[p.game?"To "+p.game.code:"No game",p.range,p.days+" days"];p.full=(p.game?"Game week to "+evShort(p.game.id):"No-game week")+" · "+p.range+" · "+p.days+" days";}
     else{p.n=Math.round((p.from-first)/7)+1;p.tick=["Wk "+p.n,p.range];p.full="Wk "+p.n+" · "+p.range;}
+    if((p.sessions||[]).some(x=>x.e&&x.e.est)){p.tick[0]+=" *";p.full+=" · includes an estimate";}
   });
   return list;
 }
@@ -2764,7 +2773,7 @@ function drawTeam(data){
     if(P.some(p=>p.partial))note+=" The current "+unitW+" is drawn lighter because it is not finished.";
   }
   setHead(title,sub);
-  document.getElementById("cNote").textContent=note+" Click a bar to focus the panels below on it."+(_teamLeftOut?" Team numbers count each player's own-squad sessions only ("+_teamLeftOut+" extra-session row"+(_teamLeftOut===1?"":"s")+" with other groups left out).":"");
+  document.getElementById("cNote").textContent=note+(sessions.some(x=>x.e&&x.e.est)?" "+EST_NOTE:"")+" Click a bar to focus the panels below on it."+(_teamLeftOut?" Team numbers count each player's own-squad sessions only ("+_teamLeftOut+" extra-session row"+(_teamLeftOut===1?"":"s")+" with other groups left out).":"");
   document.getElementById("cLeg").innerHTML=legend.map(l=>'<span class="li"><span class="ld'+(l[2]?" "+l[2]:"")+'" style="background:'+l[0]+'"></span>'+l[1]+'</span>').join("");
   const flat=[];datasets.forEach(ds=>{if(ds.type!=="line"||ds.showLine===false)ds.data.forEach(v=>{if(v!=null)flat.push(v);});});
   let maxV=meta.filter(Boolean).length?Math.max(...meta.filter(Boolean).map(m=>m.at!=null?m.at:m.total)):Math.max(...flat,0);
@@ -2956,7 +2965,7 @@ function drawZones(){
   cols.forEach(col=>{const o=metas.find(o=>o.d.stack===col.stack&&o.m.data[col.i]);if(!o)return;const el=o.m.data[col.i];col.x=el.x;col.w=el.width;});
   zci.$cols=cols;zci.$tops=tops.filter(Boolean);zci.update("none");
   const si=ZV.sel!=null?keys.indexOf(ZV.sel):-1;if(ZV.sel!=null&&si<0)ZV.sel=null;
-  noteEl.textContent=note+" Click a column to focus the panels below on it.";
+  noteEl.textContent=note+(sessions.some(x=>x.e&&x.e.est)?" "+EST_NOTE:"")+" Click a column to focus the panels below on it.";
   szPanels(si>=0?scopes[si]:null,sessions);
 }
 /* the three panels: player split, drill mix, 1st v 2nd half — all from the sessions in view (or the clicked column) */
@@ -2981,7 +2990,7 @@ function szPanels(scope,sessions){
   const pm=Math.max(0,...rows.map(p=>zsum(p.z)));
   document.getElementById("szPlTag").textContent=rows.length+" players · average per session"+(nG&&nT?" (games and training together; pick Games or Training above to split them)":"")+" · "+[nG?nG+" game"+(nG>1?"s":""):"",nT?nT+" training":""].filter(Boolean).join(" + ")+(pct?" · bars show each player's own mix":"");
   plEl.innerHTML=rows.length?'<thead><tr><th>Player</th><th>Zones</th><th>'+(dist?"Distance":"HSR")+'<small>'+mu+' / session</small></th><th>Z3+<small>% of distance</small></th><th>HSR<small>m</small></th><th>Sprint<small>m</small></th><th>Sessions</th></tr></thead><tbody>'+
-    rows.map(p=>{const a=all5(p.z);return '<tr><td class="sz-nm">'+escA(p.n)+(p.pos?'<small>'+escA(p.pos)+'</small>':"")+'</td><td class="sz-b">'+bars(p.z,pct?zsum(p.z):pm)+'</td><td><b>'+fmtNum(zsum(p.z)*f)+'</b></td><td class="mono">'+(a?Math.round((p.z[2]+p.z[3]+p.z[4])/a*100):0)+'%</td><td class="mono">'+Math.round((p.z[3]+p.z[4])*1000)+'</td><td class="mono">'+Math.round(p.z[4]*1000)+'</td><td class="mono">'+(nG&&nT?(p.g?p.g+" G":"")+(p.g&&p.k-p.g?" · ":"")+(p.k-p.g?(p.k-p.g)+" T":""):p.k)+'</td></tr>';}).join("")+'</tbody>'
+    rows.map(p=>{const a=all5(p.z);return '<tr><td class="sz-nm"><span class="pp-trigger" data-player="'+escA(p.n)+'">'+escA(p.n)+'</span>'+(p.pos?'<small>'+escA(p.pos)+'</small>':"")+'</td><td class="sz-b">'+bars(p.z,pct?zsum(p.z):pm)+'</td><td><b>'+fmtNum(zsum(p.z)*f)+'</b></td><td class="mono">'+(a?Math.round((p.z[2]+p.z[3]+p.z[4])/a*100):0)+'%</td><td class="mono">'+Math.round((p.z[3]+p.z[4])*1000)+'</td><td class="mono">'+Math.round(p.z[4]*1000)+'</td><td class="mono">'+(nG&&nT?(p.g?p.g+" G":"")+(p.g&&p.k-p.g?" · ":"")+(p.k-p.g?(p.k-p.g)+" T":""):p.k)+'</td></tr>';}).join("")+'</tbody>'
     :'<tbody><tr><td class="sz-part">No players in view.</td></tr></tbody>';
   /* 2. drills: every drill split of the training sessions in view, for the players in view */
   const trList=list.filter(s=>!s.isGame),D=new Map();
@@ -6350,11 +6359,11 @@ function rlWeeksModel(gameOk,rptRow,endDate,minMins){
   ROWS_BY_EV.forEach((rs,id)=>{
     const e=EVX.get(id);if(!e||e.day==null||e.day>endDay)return;
     let rows=rs.filter(d=>d[E.split]===(e.isGame?'Full Game':'Full Session')&&d[E.pos]!=='GK'&&(e.isGame?gameOk(d['Team Session']):tagOf(d)==='training'&&rptRow(d)&&own(d)));
-    if(new Set(rows.map(d=>d[E.player])).size<2)return;
+    if(new Set(rows.map(d=>d[E.player])).size<2&&!e.est)return;
     if(e.isGame)rows=rows.filter(d=>+d[E.mins]>=minMins);
     else{const ok=fullSessNames(rows,E.mins,E.player);if(ok)rows=rows.filter(d=>ok.has(d[E.player]));}
     if(!rows.length)return;
-    const k=e.day+(e.isGame?'g':'t');let s=slots.get(k);if(!s)slots.set(k,s={day:e.day,isGame:e.isGame,codes:[],pl:new Map(),sig:new Set()});
+    const k=e.day+(e.isGame?'g':'t');let s=slots.get(k);if(!s)slots.set(k,s={day:e.day,isGame:e.isGame,codes:[],pl:new Map(),sig:new Set()});if(e.est)s.est=true;
     if(e.isGame)s.codes.push(e.code.replace(/^([RT])0/,'$1'));
     rows.forEach(d=>{const n=d[E.player],dist=+d[E.dist]||0,hsr=+d[E.hsr]||0,g=n+'|'+dist.toFixed(3)+'|'+hsr.toFixed(1);if(s.sig.has(g))return;s.sig.add(g);
       const p=s.pl.get(n)||{dist:0,hsr:0};p.dist+=dist;p.hsr+=hsr;s.pl.set(n,p);});
@@ -6362,7 +6371,7 @@ function rlWeeksModel(gameOk,rptRow,endDate,minMins){
   const wk=new Map();
   slots.forEach(s=>{const f=wkOf(s.day);let w=wk.get(f);if(!w)wk.set(f,w={from:f,nT:0,games:[],t:{dist:0,hsr:0},g:{dist:0,hsr:0}});
     const b=s.isGame?w.g:w.t;['dist','hsr'].forEach(m=>{let t=0;s.pl.forEach(p=>t+=p[m]);b[m]+=t/s.pl.size;});
-    if(s.isGame)w.games.push(...s.codes);else w.nT++;});
+    if(s.isGame)w.games.push(...s.codes);else w.nT++;if(s.est)w.est=true;});
   if(!wk.has(endWk))return null;
   const first=Math.min(...wk.keys()),all=[];
   for(let f=first;f<=endWk;f+=7){const w=wk.get(f)||{from:f,empty:true,nT:0,games:[],t:{dist:0,hsr:0},g:{dist:0,hsr:0}};w.no=(f-first)/7+1;all.push(w);}
@@ -6399,7 +6408,7 @@ function rlWeeksPage(ctx,m,rTop,page){
     });
     return s+'</svg>';
   };
-  const strip=`<div style="display:flex;margin-left:${16+L}px;width:${PW-L}px">${W.map((w,i)=>`<div style="flex:0 0 ${slot}px;text-align:center;line-height:1.3"><div style="font-family:${RL.FD};font-size:19px;letter-spacing:.05em;color:${RL.ink}">${i===n-1?`<span style="background:${RL.y};padding:2px 8px;border-radius:3px">WEEK ${w.no}</span>`:'WEEK '+w.no}</div>
+  const strip=`<div style="display:flex;margin-left:${16+L}px;width:${PW-L}px">${W.map((w,i)=>`<div style="flex:0 0 ${slot}px;text-align:center;line-height:1.3"><div style="font-family:${RL.FD};font-size:19px;letter-spacing:.05em;color:${RL.ink}">${i===n-1?`<span style="background:${RL.y};padding:2px 8px;border-radius:3px">WEEK ${w.no}${w.est?'*':''}</span>`:'WEEK '+w.no+(w.est?'*':'')}</div>
      <div style="font-size:10.5px;font-weight:600;color:${RL.mut};margin-top:2px">${dm(w.from)} – ${dm(w.from+6)}</div><div style="font-size:10.5px;font-weight:700;color:${RL.ink2};white-space:nowrap">${w.empty?'—':[w.nT?w.nT+' training':'',w.games.join(', ')].filter(Boolean).join(' · ')}</div></div>`).join('')}</div>`;
   const row=(a,b)=>`<div style="display:flex;justify-content:space-between;align-items:baseline;padding:7px 0;border-top:1px solid ${RL.hair}"><span style="font-size:11px;font-weight:500;color:${RL.mut}">${a}</span><span style="font-size:13px;font-weight:700;color:${RL.ink}">${b}</span></div>`;
   const panel=(k,label,unit,dp)=>{const v=tot(now,k);return`<div style="display:flex;background:#fff;border:1px solid ${RL.hair};border-radius:10px;padding:10px 16px 6px;box-shadow:0 1px 2px rgba(0,0,0,.04)">
@@ -6413,7 +6422,7 @@ function rlWeeksPage(ctx,m,rTop,page){
     <div style="flex:1;display:flex;flex-direction:column;padding:12px 28px 8px;gap:9px;min-height:0">
       <div style="display:flex;justify-content:space-between;align-items:center">${rlSecTitle('WEEK TO WEEK · DISTANCE & HSR')}<div style="display:flex;gap:18px;font-size:11px;font-weight:600;color:${RL.mut}">${it(sq(RL.y),'Game')}${it(sq(RL.ink2),'Training')}${W.some(w=>w.ref)?it(`<span style="width:20px;border-top:2px dashed ${RL.loss}"></span>`,now.refN<4?'Average of the weeks before (up to 4)':'Average of the 4 weeks before'):''}${it('<b>▲▼</b>','Change from last week')}</div></div>
       ${strip}${panel('dist','DISTANCE','km',1)}${panel('hsr','HIGH-SPEED RUNNING','m',0)}
-      <div style="font-size:9.5px;color:${RL.mut};text-align:right">Week = each session's average added up · Players counted: did at least 80% of the session · ${m.minMins}+ min in the game</div></div>
+      <div style="font-size:9.5px;color:${RL.mut};text-align:right">${W.some(w=>w.est)?EST_NOTE.replace("that day","in one session that week")+' · ':''}Week = each session's average added up · Players counted: did at least 80% of the session · ${m.minMins}+ min in the game</div></div>
     ${rlFoot(ctx,page)}`);
 }
 /* team average for one split: the players who did it (minutes and distance above 0), and a real 0 (no sprints) counts.
