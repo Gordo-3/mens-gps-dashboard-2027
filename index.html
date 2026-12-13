@@ -1655,7 +1655,7 @@ Promise.all(APIS.map((url,i)=>fetchWithRetry(url).then(t=>{updateLoBar();return 
   const snap=isRefresh?_snapChecks():null;
   const oldMin=minDate,oldMax=maxDate,fromEl=document.getElementById("dateFrom"),toEl=document.getElementById("dateTo");
   const fromWasDefault=!isRefresh||!oldMin||fromEl.value===dateToInput(oldMin),toWasDefault=!isRefresh||!oldMax||toEl.value===dateToInput(oldMax);
-  allData=results.flat();buildModel();buildForm();_base=null;
+  {const raw=results.flat();allData=raw.filter(d=>!isEstRow(d));EST_ROWS=raw.filter(isEstRow);EST_NAMES=new Set(EST_ROWS.map(d=>d["Player Full Name"]));}buildModel();buildForm();_base=null;
   endLoBar();const ov=document.getElementById('loadingOverlay');if(ov){setTimeout(()=>{ov.classList.add('hidden');setTimeout(()=>ov.remove(),500);},220);}
   const dates=allData.map(r=>r._date).filter(Boolean);
   if(dates.length){minDate=new Date(Math.min(...dates));maxDate=new Date(Math.max(...dates));if(fromWasDefault)fromEl.value=dateToInput(minDate);if(toWasDefault)toEl.value=dateToInput(maxDate);}
@@ -1748,13 +1748,18 @@ const PHASES=[["pre","Pre-season"],["trial","Trials"],["in","In-season"]];
 let selPhases=new Set(PHASES.map(p=>p[0]));
 /* ESTIMATED SESSIONS: when the GPS units were not available, one row of a similar session's squad average is pasted in
    (Position "EST", e.g. "Squad Estimate"). Those sessions get a * wherever they are named, and a note says what the * means. (Gordon, 13 Dec 2026) */
+/* Estimate rows are kept OUT of allData, so no player list, ranking, player page or report ever shows them as a person.
+   They are added back only where a squad average is worked out: the session model (EVX / ROWS_BY_EV, so the Weekly Volume
+   page counts them), the session lists, the Team tab and Speed Zones (teamBaseRows), the 80% rule and Team Tracking's line. */
+let EST_ROWS=[],EST_NAMES=new Set();
+const withEst=()=>EST_ROWS.length?allData.concat(EST_ROWS):allData;
 function isEstRow(d){return String(d["Position"]||"").trim().toUpperCase()==="EST";}
 function isEstEv(id){const e=EVX.get(id);return!!(e&&e.est);}
 const EST_NOTE="* Estimated: no GPS that day, a similar session's squad average is used.";
 function buildModel(){
   EVX=new Map();TSG=new Map();ROWS_BY_EV=new Map();_mdCache=new Map();FIRST_DATE=new Map();
-  allData.forEach(d=>{const id=d["Event ID"];if(!FIRST_DATE.has(id))FIRST_DATE.set(id,d._date);});
-  allData.forEach(d=>{const id=d["Event ID"];if(!id)return;let a=ROWS_BY_EV.get(id);if(!a)ROWS_BY_EV.set(id,a=[]);a.push(d);});
+  withEst().forEach(d=>{const id=d["Event ID"];if(!FIRST_DATE.has(id))FIRST_DATE.set(id,d._date);});
+  withEst().forEach(d=>{const id=d["Event ID"];if(!id)return;let a=ROWS_BY_EV.get(id);if(!a)ROWS_BY_EV.set(id,a=[]);a.push(d);});
   ROWS_BY_EV.forEach((rows,id)=>{
     const mode=f=>{const c=new Map();rows.forEach(r=>{const k=f(r);if(k==null||k==="")return;c.set(k,(c.get(k)||0)+1);});let b=null,n=0;c.forEach((v,k)=>{if(v>n){n=v;b=k;}});return b;};
     const t=mode(r=>r._date?r._date.getTime():null),tag=mode(tagOf)||"",isGame=tag==="game";
@@ -1874,7 +1879,7 @@ function getEvs(ctx){
   const c=ctx||{};
   const seen=new Map();
   if(c.nonePos||c.noneTs)return[];
-  allData.forEach(d=>{
+  withEst().forEach(d=>{
     const id=d["Event ID"];if(!id)return;
     if(c.sq&&c.sq.size>0&&!c.sq.has(d["Squad"]))return;
     if(c.ts&&c.ts.size>0&&!c.ts.has(d["Team Session"]))return;
@@ -2396,7 +2401,7 @@ function onCtxFilterChange(){
   else go();
   if(curTab==="team"){updateTeamEmptyState();if(curTeamMiniTab==="gameanalysis"){renderGameEvDrop(1,"");renderGameEvDrop(2,"");}}
 }
-function filt(minsOverride=null){
+function filt(minsOverride=null,src=null){
   const sq=gck("sqcb"),ts=gck("tscb");
   const ckP=gck("pcb"),ckPos=gck("poscb");
   const ckEv=curTab==="tracking"?null:gck("evcb");
@@ -2405,13 +2410,13 @@ function filt(minsOverride=null){
   const toDate=document.getElementById("dateTo").value?parseInputDate(document.getElementById("dateTo").value):null;
   const useMin=minsOverride?minsOverride[0]:mMin,useMax=minsOverride?minsOverride[1]:mMax;
   if(isNone("pcb")||isNone("poscb")||isNone("tscb")||isNone(curTab==="tracking"?"trecb":"evcb"))return[];
-  return allData.filter(d=>{
-    const mins=Number(d["Mins Played"]);const dt=d._date;
+  return(src||allData).filter(d=>{
+    const mins=Number(d["Mins Played"]);const dt=d._date;const est=isEstRow(d);
     return(!fromDate||!dt||dt>=fromDate)&&(!toDate||!dt||dt<=toDate)
       &&(selSplits.size===0||selSplits.has(d["Split Name"]))
       &&(sq.size===0||sq.has(d["Squad"]))&&(ts.size===0||ts.has(d["Team Session"]))
-      &&(ckPos.size===0||ckPos.has(d["Position"]))
-      &&(ckP.size===0||ckP.has(d["Player Full Name"]))
+      &&(est||ckPos.size===0||ckPos.has(d["Position"]))
+      &&(est||ckP.size===0||ckP.has(d["Player Full Name"]))
       &&(ckEv===null||ckEv.size===0||ckEv.has(d["Event ID"]))
       &&(ckTrEv===null||ckTrEv.size===0||ckTrEv.has(d["Event ID"]))
       &&mins>=useMin&&mins<=useMax&&phaseOk(d);
@@ -2530,13 +2535,13 @@ function teamBaseRows(){
   const sq=gck("sqcb"),ts=gck("tscb"),ckP=gck("pcb"),ckPos=gck("poscb"),ckEv=gck("evcb");
   const from=parseInputDate(document.getElementById("dateFrom").value),to=parseInputDate(document.getElementById("dateTo").value);
   if(isNone("pcb")||isNone("poscb")||isNone("tscb")||isNone("evcb"))return[];
-  return allData.filter(d=>{
+  return withEst().filter(d=>{
     const e=EVX.get(d["Event ID"]);if(!e||e.day==null)return false;
     if(d["Split Name"]!==(e.isGame?"Full Game":"Full Session"))return false;
     if(e.isGame){const m=Number(d["Mins Played"]);if(!(m>=mMin&&m<=mMax))return false;}
     const dt=d._date;if(from&&dt&&dt<from)return false;if(to&&dt&&dt>to)return false;
     if(sq.size&&!sq.has(d["Squad"]))return false;
-    if(ckPos.size&&!ckPos.has(d["Position"]))return false;if(ckP.size&&!ckP.has(d["Player Full Name"]))return false;
+    if(!isEstRow(d)){if(ckPos.size&&!ckPos.has(d["Position"]))return false;if(ckP.size&&!ckP.has(d["Player Full Name"]))return false;}
     if(excludeGK&&d["Position"]==="GK")return false;
     if(!phaseOk(d))return false;
     const tsOk=!(ts.size&&!ts.has(d["Team Session"]))&&!(ckEv.size&&!ckEv.has(d["Event ID"]));
@@ -2567,7 +2572,7 @@ let _fsCache=new Map(),_fsFor=null;
 function sessCounted(id){
   if(_fsFor!==allData){_fsCache=new Map();_fsFor=allData;}
   if(_fsCache.has(id))return _fsCache.get(id);
-  const rows=allData.filter(d=>d["Event ID"]===id&&d["Split Name"]==="Full Session"&&d["Position"]!=="GK"&&ownSquadRow(d));
+  const rows=withEst().filter(d=>d["Event ID"]===id&&d["Split Name"]==="Full Session"&&d["Position"]!=="GK"&&ownSquadRow(d));
   const set=fullSessNames(rows);
   /* GKs: judged against the same outfield median */
   if(set){const gk=allData.filter(d=>d["Event ID"]===id&&d["Split Name"]==="Full Session"&&d["Position"]==="GK"&&ownSquadRow(d));
@@ -2984,7 +2989,7 @@ function szPanels(scope,sessions){
   list.forEach(s=>s.rows.forEach(d=>{const n=d["Player Full Name"];if(!n)return;if(s.cnt&&!s.cnt.has(n))return;
     let p=P.get(n);if(!p)P.set(n,p={n,pos:d["Position"]||"",z:[0,0,0,0,0],k:0,g:0});
     C.forEach((c,i)=>{const v=nv(d[c]);if(!isNaN(v))p.z[i]+=v;});p.k++;if(s.isGame)p.g++;}));
-  const rows=[...P.values()].filter(p=>p.k).map(p=>({...p,z:p.z.map(v=>v/p.k)}));
+  const rows=[...P.values()].filter(p=>p.k&&!EST_NAMES.has(p.n)).map(p=>({...p,z:p.z.map(v=>v/p.k)}));
   const all5=z=>z.reduce((a,b)=>a+b,0),key={tot:p=>zsum(p.z),hsr:p=>p.z[3]+p.z[4],z3:p=>{const a=all5(p.z);return a?(p.z[2]+p.z[3]+p.z[4])/a:0;}}[ZV.sort]||(p=>zsum(p.z));
   rows.sort((a,b)=>key(b)-key(a));
   const pm=Math.max(0,...rows.map(p=>zsum(p.z)));
@@ -3093,7 +3098,7 @@ function drawScopeTable(list,title,sub,ctxTs){
   const avgOf=i=>{const a=rows.map(r=>r.vals[i].c).filter(v=>v!=null);return mean(a.length?a:rows.map(r=>r.vals[i].v).filter(v=>v!=null));};
   const avg='<tr class="avg"><td>Team average'+(anyLo?'<small class="st-lo-note">players marked part session left out</small>':'')+'</td>'+cols.map((c,i)=>'<td><b>'+fmtNum(avgOf(i))+'</b></td>').join("")+'</tr>';
   const loTag=r=>r.lo?'<span class="st-lo" title="Did under '+pctTxt+' of the usual session minutes'+(list.length>1?' in '+r.lo+' of these sessions':'')+', so left out of the Team average'+(list.length>1?' for '+(r.lo>1?'those sessions':'that session'):'')+'">part session</span>':'';
-  const body=rows.map(r=>'<tr'+(r.lo?' class="st-part"':'')+'><td><span class="st-pl">'+imgEl(r.n,"rava",26)+'<span class="pp-trigger" data-player="'+r.n.replace(/"/g,'&quot;')+'">'+r.n+'</span>'+loTag(r)+'</span></td>'+r.vals.map(x=>'<td><b>'+fmtNum(x.v)+'</b>'+(x.v==null?"":devHtml(x.v,x.b,"st-dev"))+'</td>').join("")+'</tr>').join("");
+  const body=rows.filter(r=>!EST_NAMES.has(r.n)).map(r=>'<tr'+(r.lo?' class="st-part"':'')+'><td><span class="st-pl">'+imgEl(r.n,"rava",26)+'<span class="pp-trigger" data-player="'+r.n.replace(/"/g,'&quot;')+'">'+r.n+'</span>'+loTag(r)+'</span></td>'+r.vals.map(x=>'<td><b>'+fmtNum(x.v)+'</b>'+(x.v==null?"":devHtml(x.v,x.b,"st-dev"))+'</td>').join("")+'</tr>').join("");
   tbl.innerHTML=head+'<tbody>'+avg+body+'</tbody>';
 }
 
@@ -3191,7 +3196,7 @@ function restoreSquadPref(){try{const a=JSON.parse(localStorage.getItem("gps_sq"
 function drawTracking(){
   const met1=document.getElementById("trMet1").value||METRICS[0];const met2=document.getElementById("trMet2").value;const showTrend=document.getElementById("trTrendLine").checked;
   curMet=met1; // sync so summary tiles reflect tracking metric
-  const rawLine=filt([trLineMin,trLineMax]);
+  const rawLine=filt([trLineMin,trLineMax],withEst()); /* the squad-average line keeps estimated sessions */
   const lineData=excludeGK?rawLine.filter(r=>r["Position"]!=="GK"):rawLine;
   const rkData=filt([trRkMin,trRkMax]);
   const evs=sortByDate([...new Set(lineData.map(d=>d["Event ID"]))]);
