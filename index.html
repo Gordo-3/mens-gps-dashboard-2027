@@ -1692,6 +1692,21 @@ function parseForm(t){
   return j.table.rows.map(r=>{const v=i=>{const c=r.c&&r.c[i];return c&&c.v!=null?c.v:"";},dt=parseDate(v(0));
     return{day:dt?dayNo(dt):null,name:String(v(2)).trim()||String(v(1)).trim(),rpe:num(v(4),10),well:num(v(5),5)};}).filter(a=>a.day!=null&&a.name);
 }
+/* Reports: if the form did not load with the dashboard, try again (twice) before building the PDF. Still nothing: say so and let
+   the user decide. Only asked when a ticked session uses the form. Returns false = stop. (Gordon, 14 Dec 2026) */
+function formMissing(ids){return!!SEASON.form&&!_formOk&&ids.some(formEvent);}
+async function rptEnsureForm(ids,prog){
+  if(!formMissing(ids))return true;
+  if(prog)prog.textContent='Loading RPE form answers…';
+  for(let i=0;i<2;i++){
+    const c=new AbortController(),t=setTimeout(()=>c.abort(),12000);
+    try{const x=await(await fetch(formApi(SEASON.form)+"&t="+Date.now(),{signal:c.signal})).text();FORM_ANS=parseForm(x);_formText=x;_formOk=true;buildForm();return true;}
+    catch(e){console.warn("RPE form not loaded",e);}finally{clearTimeout(t);}
+  }
+  const go=confirm('The RPE & wellness form answers could not be loaded, so '+(FORM_ANS.length?'the newest answers may be missing':'answers from players without a GPS unit will be missing')+' from this report.\n\nOK = make the report anyway\nCancel = stop and try again later');
+  if(prog)prog.textContent=go?'':'Stopped: RPE form not loaded.';
+  return go;
+}
 function formEvent(id){const e=EVX.get(id);return!!(SEASON.form&&e&&e.day!=null&&tsParts(e.ts).some(s=>SEASON.form.squads.includes(s)));}
 function buildForm(){
   FORM_BY=new Map();FORM_ROWS=new Map();if(!SEASON.form||!FORM_ANS.length)return;
@@ -1754,6 +1769,9 @@ let selPhases=new Set(PHASES.map(p=>p[0]));
 let EST_ROWS=[],EST_NAMES=new Set();
 const withEst=()=>EST_ROWS.length?allData.concat(EST_ROWS):allData;
 function isEstRow(d){return String(d["Position"]||"").trim().toUpperCase()==="EST";}
+/* Squad filter test. An estimate row stands for everyone at the session, so in a joint session it counts for each squad in it
+   (the row is filed under one squad only), and the position ticks never hide it: "EST" is not a position. (Gordon, 14 Dec 2026) */
+function sqHas(set,d){if(set.has(d["Squad"]))return true;if(!isEstRow(d))return false;const p=tsParts(d["Team Session"]);return[...set].some(x=>p.includes(tsKey(x)));}
 function isEstEv(id){const e=EVX.get(id);return!!(e&&e.est);}
 const EST_NOTE="* Estimated: no GPS that day, a similar session's squad average is used.";
 function buildModel(){
@@ -1881,9 +1899,9 @@ function getEvs(ctx){
   if(c.nonePos||c.noneTs)return[];
   withEst().forEach(d=>{
     const id=d["Event ID"];if(!id)return;
-    if(c.sq&&c.sq.size>0&&!c.sq.has(d["Squad"]))return;
+    if(c.sq&&c.sq.size>0&&!sqHas(c.sq,d))return;
     if(c.ts&&c.ts.size>0&&!c.ts.has(d["Team Session"]))return;
-    if(c.ckPos&&c.ckPos.size>0&&!c.ckPos.has(d["Position"]))return;
+    if(c.ckPos&&c.ckPos.size>0&&!c.ckPos.has(d["Position"])&&!isEstRow(d))return;
     if(c.fromDate&&d._date&&d._date<c.fromDate)return;
     if(c.toDate&&d._date&&d._date>c.toDate)return;
     if(!phaseOk(d))return;
@@ -2414,7 +2432,7 @@ function filt(minsOverride=null,src=null){
     const mins=Number(d["Mins Played"]);const dt=d._date;const est=isEstRow(d);
     return(!fromDate||!dt||dt>=fromDate)&&(!toDate||!dt||dt<=toDate)
       &&(selSplits.size===0||selSplits.has(d["Split Name"]))
-      &&(sq.size===0||sq.has(d["Squad"]))&&(ts.size===0||ts.has(d["Team Session"]))
+      &&(sq.size===0||sqHas(sq,d))&&(ts.size===0||ts.has(d["Team Session"]))
       &&(est||ckPos.size===0||ckPos.has(d["Position"]))
       &&(est||ckP.size===0||ckP.has(d["Player Full Name"]))
       &&(ckEv===null||ckEv.size===0||ckEv.has(d["Event ID"]))
@@ -2540,7 +2558,7 @@ function teamBaseRows(){
     if(d["Split Name"]!==(e.isGame?"Full Game":"Full Session"))return false;
     if(e.isGame){const m=Number(d["Mins Played"]);if(!(m>=mMin&&m<=mMax))return false;}
     const dt=d._date;if(from&&dt&&dt<from)return false;if(to&&dt&&dt>to)return false;
-    if(sq.size&&!sq.has(d["Squad"]))return false;
+    if(sq.size&&!sqHas(sq,d))return false;
     if(!isEstRow(d)){if(ckPos.size&&!ckPos.has(d["Position"]))return false;if(ckP.size&&!ckP.has(d["Player Full Name"]))return false;}
     if(excludeGK&&d["Position"]==="GK")return false;
     if(!phaseOk(d))return false;
@@ -6257,7 +6275,7 @@ function rlRwCard(kind,ans,of,cmp,o){
   return '<div style="flex:1;min-width:0;min-height:0;'+rlCard+';padding:'+o.pad+'px '+(o.pad+3)+'px 8px;display:flex;flex-direction:column;gap:'+(o.small?6:8)+'px">'
    +'<div style="display:flex;align-items:center;gap:8px"><span style="width:4px;height:'+(o.small?15:18)+'px;background:'+RL.y+';border-radius:1px"></span><span style="font-family:'+RL.FD+';font-size:'+(o.small?16:19)+'px;letter-spacing:.13em;color:'+RL.ink+';white-space:nowrap">'+(R?'SESSION RPE':'WELLNESS')+'</span></div>'
    +'<div style="display:flex;align-items:baseline;gap:5px;margin-top:2px"><span style="font-family:'+RL.FD+';font-size:'+o.big+'px;line-height:.82;color:'+RL.ink+'">'+(v!=null?v.toFixed(1):'—')+'</span><span style="font-family:'+RL.FD+';font-size:'+Math.round(o.big*.37)+'px;color:'+RL.dim+'">/'+(R?10:5)+'</span>'+(v!=null?'<span style="margin-left:auto;font-size:'+(o.small?8.5:10)+'px;font-weight:700;background:'+b.hex+';color:'+b.fg+';padding:3px 7px;border-radius:3px;white-space:nowrap">'+b.t.toUpperCase()+'</span>':'')+'</div>'
-   +'<div style="font-size:'+(o.small?9.5:11)+'px;color:'+RL.ink2+';line-height:1.45">'+(ans.length?answered+(cmp?'<br>'+cmp:''):'No '+(R?'RPE':'wellness')+' recorded'+(of?' · '+of+' players':''))+'</div>'
+   +'<div style="font-size:'+(o.small?9.5:11)+'px;color:'+RL.ink2+';line-height:1.45">'+(ans.length?answered+(cmp?'<br>'+cmp:''):o.miss?'Form answers not loaded':'No '+(R?'RPE':'wellness')+' recorded'+(of?' · '+of+' players':''))+'</div>'
    +'<div style="flex:1;min-height:0;display:flex;gap:3px;align-items:flex-end;padding:4px 0 2px;border-top:1px solid '+RL.hair+';overflow:hidden">'+(ans.length?histo:'<span style="font-size:10px;color:'+RL.dim+';align-self:center">No answers</span>')+'</div></div>';
 }
 /* ---- LOAD & READINESS · RPE & WELLNESS BY SESSION (weekly report, coach + player PDFs) ----
@@ -6273,8 +6291,8 @@ function rlReady(ctx,S,page){
   const none=s=>s.isGame?'no earlier game of this kind yet':'no earlier session of this kind yet';
   const cols=S.map(s=>'<div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:8px">'
     +'<div style="background:'+(s.isGame?RL.y:RL.band)+';border-radius:8px;padding:8px 12px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex:0 0 auto"><div style="min-width:0"><div style="font-family:'+RL.FD+';font-size:'+(small?20:24)+'px;line-height:.95;letter-spacing:.04em;color:'+(s.isGame?'#111':'#f7f6f2')+';white-space:nowrap">'+escA(s.lbl)+'</div><div style="font-size:'+(small?9:10)+'px;font-weight:600;color:'+(s.isGame?'rgba(0,0,0,.6)':'rgba(255,255,255,.55)')+';white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+escA(s.title)+'</div></div><span style="font-size:9.5px;font-weight:700;color:'+(s.isGame?'rgba(0,0,0,.55)':'rgba(255,255,255,.5)')+';white-space:nowrap">'+escA(s.date)+'</span></div>'
-    +rlRwCard('rpe',s.r,s.ofR,rlRwCmp(rpeMean(s.r),s.ref.rpe,s.ref.rpeN,none(s)),o)
-    +rlRwCard('well',s.w,s.of,rlRwCmp(rpeMean(s.w),s.ref.well,s.ref.wellN,none(s)),wo)+'</div>').join('');
+    +rlRwCard('rpe',s.r,s.ofR,rlRwCmp(rpeMean(s.r),s.ref.rpe,s.ref.rpeN,none(s)),{...o,miss:s.miss})
+    +rlRwCard('well',s.w,s.of,rlRwCmp(rpeMean(s.w),s.ref.well,s.ref.wellN,none(s)),{...wo,miss:s.miss})+'</div>').join('');
   const ra=S.map(s=>rpeMean(s.r)).filter(v=>v!=null),wa=S.map(s=>rpeMean(s.w)).filter(v=>v!=null);
   const ansN=S.reduce((t,s)=>t+s.r.length,0),tot=S.reduce((t,s)=>t+s.ofR,0),k='rgba(255,255,255,.5)',line='rgba(255,255,255,.14)';
   const blk=(l,v,out,b)=>'<div style="padding:12px 0;border-top:1.5px solid '+line+'"><div style="font-size:9px;font-weight:700;letter-spacing:.18em;color:'+k+'">'+l+'</div><div style="display:flex;align-items:baseline;gap:4px;margin-top:5px"><span style="font-family:'+RL.FD+';font-size:44px;line-height:.85;color:#f7f6f2">'+(v!=null?v.toFixed(1):'—')+'</span><span style="font-family:'+RL.FD+';font-size:17px;color:'+k+'">'+out+'</span></div>'+(v!=null?'<div style="margin-top:6px"><span style="font-size:9px;font-weight:700;background:'+b.hex+';color:'+b.fg+';padding:3px 7px;border-radius:3px">'+b.t.toUpperCase()+'</span></div>':'')+'</div>';
@@ -6291,7 +6309,7 @@ function rlReady(ctx,S,page){
     +'<div style="flex:1;display:flex;flex-direction:column;padding:16px 28px 10px;gap:10px;min-height:0">'
     +'<div style="display:flex;align-items:center;justify-content:space-between;gap:12px">'+rlSecTitle('RPE & WELLNESS · BY SESSION')+leg+'</div>'
     +'<div style="flex:1;display:flex;gap:'+gap+'px;min-height:0">'+spine+cols+'</div>'
-    +'<div style="font-size:9.5px;color:'+RL.dim+';text-align:right">Histogram = how many players gave each score · ▲▼ = this session against the average of earlier sessions of the same kind, before this week</div></div>'
+    +'<div style="font-size:9.5px;color:'+RL.dim+';text-align:right">'+(S.some(s=>s.miss)?'<b style="color:'+RL.loss+'">RPE form not loaded: some answers are missing</b> · ':'')+'Histogram = how many players gave each score · ▲▼ = this session against the average of earlier sessions of the same kind, before this week</div></div>'
     +rlFoot(ctx,page));
 }
 
@@ -6457,19 +6475,20 @@ async function generateReport(){
   /* which rows belong to this report's TRAINING: ticked team sessions; "X players only" leaves out the players of the
      OTHER squads in the ticked combined session(s), in every ticked session. Guests from any other squad stay. */
   const comboParts=new Set(tsSel.filter(isCombinedTs).flatMap(tsParts));
-  const rptRow=d=>{if(!tsSet.has(d['Team Session']))return false;if(trP==='all')return true;const sq=tsKey(d['Squad']);return!(comboParts.has(sq)&&sq!==trP);};
+  const rptRow=d=>{if(!tsSet.has(d['Team Session']))return false;if(trP==='all')return true;if(isEstRow(d))return tsParts(d['Team Session']).includes(trP);const sq=tsKey(d['Squad']);return!(comboParts.has(sq)&&sq!==trP);};
   /* name on the report: one team session = its name; "X players only" = X; otherwise the squads joined, e.g. "MYL 18/MSnr 20" */
   const squad=trP!=='all'?trP:tsSel.length===1?tsSel[0]:[...new Set(tsSel.flatMap(tsParts))].sort((a,b)=>squadSortOrder(a)-squadSortOrder(b)).join('/');
   const soloOne=tsSel.length===1&&!isCombinedTs(tsSel[0]);
   /* the team session an event was run under (for MD labels) */
-  const evTs=id=>{const r=allData.find(d=>d[RPT_COLS.evid]===id&&tsSet.has(d['Team Session']));return r?r['Team Session']:squad;};
+  const evTs=id=>{const r=withEst().find(d=>d[RPT_COLS.evid]===id&&tsSet.has(d['Team Session']));return r?r['Team Session']:squad;};
   if(!gameId&&!trainIds.length){alert('Please select a game, or tick at least one training session.');return;}
   const hasGame=!!gameId; /* no game = training-only report (e.g. pre-season): game pages are left out */
   const gameSq=hasGame?evTs(gameId):squad; /* game pages always show that game's own team session in full */
   const prog=document.getElementById('rptProgress'); if(prog) prog.textContent='Loading assets…';
 
+  if(!await rptEnsureForm([...trainIds,gameId].filter(Boolean),prog))return;
   const gObj=allData.find(d=>d[RPT_COLS.evid]===gameId)?._date;
-  const tDates=trainIds.map(id=>allData.find(d=>d[RPT_COLS.evid]===id)?._date).filter(Boolean);
+  const tDates=trainIds.map(id=>withEst().find(d=>d[RPT_COLS.evid]===id)?._date).filter(Boolean);
   const allDates=[gObj,...tDates].filter(Boolean);
   const minD=allDates.length?new Date(Math.min(...allDates)):gObj, maxD=allDates.length?new Date(Math.max(...allDates)):gObj;
   const fileDate=gObj||maxD||new Date();
@@ -6628,10 +6647,10 @@ async function generateReport(){
       const g=id===gameId,rs=(byEv.get(id)||[]).filter(d=>soloOne?d['Squad']===squad:rptRow(d)),full=fullOf(rs,g),a=ans(full),dt=evDate(id),day=dt?DOW[dt.getDay()]:'';
       let md=null;if(!g&&hasGame){try{md=evMd(id,tsKey(evTs(id)));}catch(e){}}
       const k=g?'':sessMatchKey(id),opp=g?(((EVX.get(id)||{}).opp)||(id.match(/vs (.+?):/)||[])[1]||'').replace(/\s+FC$/i,''):'';
-      return{id,dt,isGame:g,of:askedN(full,wellVal),ofR:askedN(full.filter(d=>d[E.pos]!=='GK'),rpeVal),r:a.r,w:a.w,ref:refFor(id,g),date:dt?dt.getDate()+'/'+(dt.getMonth()+1):'',
+      return{id,dt,isGame:g,miss:formMissing([id]),est:isEstEv(id),of:askedN(full,wellVal),ofR:askedN(full.filter(d=>d[E.pos]!=='GK'),rpeVal),r:a.r,w:a.w,ref:refFor(id,g),date:dt?dt.getDate()+'/'+(dt.getMonth()+1):'',
         lbl:g?'MD'+(day?' · '+day:''):(md&&md!=='MD'?md+(day?' · '+day:''):(day||'TRAINING')),
         title:g?(gKey(id)==='round'?'Game':'Trial / friendly')+(opp?' · vs '+opp:''):(k==='training'?id.replace(/:.*$/,'').trim():sessMatchLabel(k))};
-    }).filter(s=>s.of).sort((a,b)=>(a.dt||0)-(b.dt||0));
+    }).filter(s=>s.of||(s.est&&s.miss)).sort((a,b)=>(a.dt||0)-(b.dt||0));
   };
   /* session name with its match-day label in front, e.g. "MD-2 · MYL 16 Tactical" (training sessions only) */
   const rlMdLbl=id=>{let m=null;try{m=evMd(id,tsKey(evTs(id)));}catch(e){}const nm=id.replace(/:.*$/,'').trim();return(m&&m!=='MD'?m+' · ':'')+nm;};
@@ -6941,8 +6960,8 @@ function rlPostSummary(ctx,s,page){
   /* RPE + wellness cards (the same card as the weekly Load & Readiness page) */
   const ks=s.ans.map(v=>Math.round(v));let lo=ks.length?Math.min(...ks):5,hi=ks.length?Math.max(...ks):8;while(hi-lo<3){if(lo>1)lo--;else hi++;}
   const first='first '+escA(s.matchLbl)+', no average yet',co={lo,hi,big:60,pad:13,maxH:40,bw:hi-lo>5?16:22,small:false};
-  const rpeCard=rlRwCard('rpe',s.ans,s.outN,rlRwCmp(s.rpe,s.ref.rpe,s.ref.rpeN,first),co);
-  const wellCard=rlRwCard('well',s.wans,s.wellN,rlRwCmp(rpeMean(s.wans),s.ref.well,s.ref.wellN,first),Object.assign({},co,{bw:22}));
+  const rpeCard=rlRwCard('rpe',s.ans,s.outN,rlRwCmp(s.rpe,s.ref.rpe,s.ref.rpeN,first),{...co,miss:formMissing([s.id])});
+  const wellCard=rlRwCard('well',s.wans,s.wellN,rlRwCmp(rpeMean(s.wans),s.ref.well,s.ref.wellN,first),Object.assign({},co,{bw:22,miss:formMissing([s.id])}));
   const panel=(t,u,key,dp)=>'<div style="flex:1;'+rlCard+';border-top:3px solid '+RL.y+';padding:10px 14px 4px;display:flex;flex-direction:column;min-width:0"><div style="display:flex;align-items:baseline"><span style="font-family:'+RL.FD+';font-size:22px;letter-spacing:.08em;color:'+RL.ink+'">'+t+'</span><span style="margin-left:auto;font-size:9.5px;font-weight:700;letter-spacing:.1em;color:'+RL.mut+';background:'+RL.inset+';border-radius:4px;padding:3px 7px">'+u+'</span></div><div style="flex:1;min-height:0">'+rlPsColSVG(s.vals[key],s.ref.v?s.ref.v[key]:null,s.ref.n,dp,s.lbl,sessMatchLabel(s.key,true),s.matchLbl)+'</div></div>';
   return rlShell(rlMast(ctx,'SESSION SUMMARY',escA(ctx.squad+' · '+s.lbl+' · '+s.matchLbl),'Team averages and RPE · outfield (no GK) · wellness from every player who answered')
    +'<div style="flex:1;display:flex;flex-direction:column;padding:14px 28px 10px;gap:12px;min-height:0">'
@@ -6982,7 +7001,7 @@ function rlPostPlayers(ctx,s,chunk,part,parts,heads,mx,page){
 async function rlPostSessionPages(o){
   const tsSel=o.tsSel,tsSet=new Set(tsSel),trP=o.trP||'all',E=RPT_COLS;
   const comboParts=new Set(tsSel.filter(isCombinedTs).flatMap(tsParts));
-  const rptRow=d=>{if(!tsSet.has(d['Team Session']))return false;if(trP==='all')return true;const sq=tsKey(d['Squad']);return!(comboParts.has(sq)&&sq!==trP);};
+  const rptRow=d=>{if(!tsSet.has(d['Team Session']))return false;if(trP==='all')return true;if(isEstRow(d))return tsParts(d['Team Session']).includes(trP);const sq=tsKey(d['Squad']);return!(comboParts.has(sq)&&sq!==trP);};
   const squad=trP!=='all'?trP:tsSel.length===1?tsSel[0]:[...new Set(tsSel.flatMap(tsParts))].sort((a,b)=>squadSortOrder(a)-squadSortOrder(b)).join('/');
   const byEv=new Map();withEst().forEach(d=>{const id=d[E.evid];if(!id)return;let a=byEv.get(id);if(!a)byEv.set(id,a=[]);a.push(d);});
   const evTs=id=>{const r=(byEv.get(id)||[]).find(d=>tsSet.has(d['Team Session']));return r?r['Team Session']:squad;};
@@ -7056,7 +7075,9 @@ async function generatePostSession(){
   if(!trainIds.length){alert('Please tick at least one training session.');return;}
   const trP=document.getElementById('rptTrPlField').style.display!=='none'?(document.getElementById('rptTrPlayers').value||'all'):'all';
   rptSavePrefs();
-  const prog=document.getElementById('rptProgress');if(prog)prog.textContent='Loading headshots…';
+  const prog=document.getElementById('rptProgress');
+  if(!await rptEnsureForm(trainIds,prog))return;
+  if(prog)prog.textContent='Loading headshots…';
   try{
     const r=await rlPostSessionPages({tsSel,trainIds,trP});
     if(!r.pages.length){if(prog)prog.textContent='';alert('No players found in the ticked sessions for these team sessions.');return;}
