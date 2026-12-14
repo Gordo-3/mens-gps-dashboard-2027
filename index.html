@@ -816,6 +816,15 @@
     .hdr-season select option{color:#111;}
     @media(max-width:900px){.hdr-season>span{display:none;}}
     @media(max-width:640px){.sb{width:100%;height:auto;position:static;}.hdr-logo{height:26px;}.tabs{top:58px;}.vhd h2{font-size:24px;}}
+    /* Athletic Testing tab: testing.html fills the page and brings its own filters. Kept off-screen, not display:none, so it can draw report pages from any tab */
+    #testingPanel{position:absolute;left:-9999px;top:0;width:1200px;height:800px;visibility:hidden;}
+    #testingFrame{display:block;width:100%;height:100%;border:0;}
+    body.at-on .sb,body.at-on .main>*:not(.tabs):not(#testingPanel){display:none!important;}
+    body.at-on .main{padding-bottom:0;}
+    body.no-testing .tbtn[data-tab="testing"],body.no-testing #prIncRow{display:none!important;}
+    body.at-on .tabs{margin-bottom:0;}
+    body.at-on #testingPanel{position:static;visibility:visible;width:auto;height:calc(100vh - 112px);margin:0 -28px;}
+    @media(max-width:900px){body.at-on #testingPanel{margin:0 -16px;}}
   </style>
 </head>
 <body>
@@ -897,7 +906,9 @@
     <button class="tbtn" data-tab="acwr" onclick="setTab('acwr',this)">ACWR</button>
     <button class="tbtn" data-tab="playercomp" onclick="setTab('playercomp',this)">Player Comparison</button>
     <button class="tbtn" data-tab="tvt" onclick="setTab('tvt',this)">Team v Team</button>
+    <button class="tbtn" data-tab="testing" onclick="setTab('testing',this)">Athletic Testing</button>
   </div>
+  <div id="testingPanel"><iframe id="testingFrame" title="Athletic Testing"></iframe></div>
   <div class="vhd"><h2 id="vhd">SQUAD STATUS</h2><span id="vsub"></span></div>
   <!-- SQUAD STATUS -->
   <div id="statusPanel">
@@ -1533,10 +1544,11 @@ if(window.Chart){Chart.defaults.font.family="'Archivo','DM Sans',sans-serif";Cha
    Add combinedNames:true to every new season.
    tab: the sheet tab the dashboard reads (by name). Google quietly serves the FIRST tab when a name is not found, so this
    must match exactly; the 2027 sheet's first tab is an import tab, the combined data is on "Master".
+   testing: true shows the Athletic Testing tab and its player report choices. 2027 onwards only; 2026 stays GPS only (Gordon, 14 Dec 2026).
    form: the RPE / wellness Google Form answers (optional) and the squads that fill it in. See RPE FORM below.
    It reads the export tab (columns A-F, no comments) in the GPS file. Never put the original form file's ID here: this page is public. */
 const SEASONS=[
-  {key:"2027",label:"2027",report:"Season 2026/27",id:"1eLfp_-UijsiMJtgmbBKwEB_S90CJvXyx1gGazQhHTPM",tab:"Master",jersey:"Jersey_Number_2026_-_Sheet1.csv",combinedNames:true,
+  {key:"2027",label:"2027",report:"Season 2026/27",id:"1eLfp_-UijsiMJtgmbBKwEB_S90CJvXyx1gGazQhHTPM",tab:"Master",jersey:"Jersey_Number_2026_-_Sheet1.csv",combinedNames:true,testing:true,
    form:{id:"1eLfp_-UijsiMJtgmbBKwEB_S90CJvXyx1gGazQhHTPM",gid:"688771456",squads:["MYL 18","MSnr 20"]}},
   {key:"2026",label:"2026",report:"Season 2025/26",id:"1zw_wE295CHPH14kFmCN4NBa3dvboIw5V7spq3VCD-6U",tab:"MASTER ARCHIVED",jersey:"Jersey_Number_2026_-_Sheet1.csv"}
 ];
@@ -1548,6 +1560,7 @@ function applySeason(k){
   SEASON=seasonByKey(k);try{localStorage.setItem("gps_season",SEASON.key);}catch(e){}
   SHEETS=[{id:SEASON.id,tab:SEASON.tab,label:"Master"}];
   APIS=SHEETS.map(sheetApi);
+  document.body.classList.toggle("no-testing",!SEASON.testing);
   document.querySelectorAll(".season-sel").forEach(s=>{if(!s.options.length)s.innerHTML=seasonOptions();s.value=SEASON.key;});
   const hs=document.getElementById("hdrSeason");if(hs)hs.textContent=SEASON.label+" SEASON";
 }
@@ -2341,8 +2354,18 @@ function drawTrTop5(){
 
 /* TAB */
 const TLBL={status:"SQUAD STATUS",team:"TEAM",indplayer:"INDIVIDUAL PLAYER",playercomp:"PLAYER COMPARISON",tracking:"TEAM TRACKING",h2h:"HEAD TO HEAD",acwr:"ACWR",tvt:"TEAM v TEAM"};
+/* Athletic Testing (testing.html): loaded once, on first use. Resolves to its window.TESTING. If a later re-read of the sheet fails,
+   reports carry on with the results already loaded, so a blip during a long squad ZIP does not leave players out. */
+let _atP=null;
+function atFrame(){
+  if(!_atP)_atP=new Promise((ok,no)=>{const f=document.getElementById("testingFrame");f.onload=()=>{let T=null;try{T=f.contentWindow.TESTING;}catch(e){} /* offline: the browser's own error page cannot be read */T?ok(T):no(new Error("Athletic Testing did not start"));};f.src="testing.html";}).catch(e=>{_atP=null;throw e;});
+  return _atP;
+}
+async function atReady(){const T=await atFrame();if(!await T.load()&&!T.players().length)throw new Error("The testing sheet could not be read");return T;}
 function setTab(t,btn){
   curTab=t;document.querySelectorAll(".tbtn").forEach(b=>b.classList.remove("on"));btn.classList.add("on");
+  document.body.classList.toggle("at-on",t==="testing");
+  if(t==="testing"){window.scrollTo(0,0);atFrame().then(T=>T.load()).catch(console.error);return;} /* it shows its own messages */
   document.getElementById("vhd").textContent=TLBL[t]||t.toUpperCase();
   document.getElementById("h2hGrid").style.display=t==="h2h"?"":"none";
   document.getElementById("evSelPanel").style.display=t==="tracking"?"":"none";
@@ -2475,6 +2498,7 @@ function updateHeading(){
   else el.textContent=TLBL[curTab]||curTab.toUpperCase();
 }
 function go(){
+  if(curTab==="testing")return;
   refreshBadges();updateHeading();
   if(curTab==="status"){drawStatus();return;}
   if(curTab==="game"){drawGame();return;}
@@ -5150,10 +5174,34 @@ function prOnSquad(sq) {
   prFilterPlayers(document.getElementById('prSearch').value || '');
 }
 
+/* which players a report can be made for, given the Include choice */
+let prBusy = false, prInc = 'gps', prT = null; /* prT = window.TESTING once loaded */
+function prPlayersFor(squad) {
+  const gps = allData.filter(d => !squad || d['Squad'] === squad).map(d => d['Player Full Name']).filter(Boolean);
+  const tst = prInc !== 'gps' && prT ? prT.players().filter(p => !squad || tsKey(p.squad) === tsKey(squad)).map(p => p.name) : [];
+  return [...new Set(prInc === 'testing' ? tst : [...gps, ...tst])].sort();
+}
+async function prSetInclude(v) {
+  if (prBusy) return; /* a report is being made: its type must not change half way */
+  const note = document.getElementById('prIncNote');
+  document.querySelectorAll('#prInclude .tog-btn').forEach(b => b.classList.toggle('on', b.dataset.inc === v));
+  prInc = v; note.textContent = '';
+  if (v !== 'gps') {
+    note.textContent = 'Loading testing results…';
+    try { prT = await atReady(); if (prInc === v) note.textContent = v === 'both' ? 'Players with only one of the two get just those pages' : ''; }
+    catch (e) { console.error(e); if (prInc === v) { await prSetInclude('gps'); note.textContent = 'Testing results could not be loaded'; } return; }
+    if (prInc !== v) return;
+  }
+  prBuildPlayerList();
+  if (prState.player && !prState.allPlayers.includes(prState.player)) {
+    prState.player = ''; document.getElementById('prSelectedLabel').textContent = 'No player selected';
+    const b = document.getElementById('prSingleBtn'); b.disabled = true; b.style.opacity = '.4';
+  }
+  prFilterPlayers(document.getElementById('prSearch').value || '');
+  document.getElementById('prCompareRow').style.display = prState.player && v !== 'testing' ? 'block' : 'none'; /* comparing is a GPS page option */
+}
 function prBuildPlayerList() {
-  const players = [...new Set(allData
-    .filter(d => !prState.squad || d['Squad'] === prState.squad)
-    .map(d => d['Player Full Name']).filter(Boolean))].sort();
+  const players = prPlayersFor(prState.squad);
   prState.allPlayers = players;
   prRenderPlayerList(players);
 }
@@ -5188,7 +5236,7 @@ function prSelectPlayer(name) {
     !document.getElementById('prSearch').value ||
     p.toLowerCase().includes(document.getElementById('prSearch').value.toLowerCase())
   ));
-  document.getElementById('prCompareRow').style.display = 'block';
+  document.getElementById('prCompareRow').style.display = prInc === 'testing' ? 'none' : 'block';
   document.getElementById('prCompareSearch').value = '';
   document.getElementById('prCompareDropdown').style.display = 'none';
   document.getElementById('prCompareDropdown').innerHTML = '';
@@ -5901,62 +5949,75 @@ async function prRenderPageToPDF(doc, html, pageIndex) {
 async function prGeneratePlayerPDF(playerName, compareTo) {
   const { jsPDF } = window.jspdf;
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: [297,210] });
-  const crestB64 = await new Promise(r => rptGetAsset('Logo.png', b => r(b)));
-  prSetProgress(20, 'Building page 1…');
-  const page1 = await prBuildPage1HTML(playerName, crestB64, compareTo);
-  await prRenderPageToPDF(doc, page1, 0);
-  prSetProgress(60, 'Building page 2…');
-  const page2 = prBuildPage2HTML(playerName, crestB64, compareTo);
-  await prRenderPageToPDF(doc, page2, 1);
+  const inc = prInc, T = inc === 'gps' ? null : await atReady();
+  const hasT = !!T && T.has(playerName), hasG = inc !== 'testing' && allData.some(d => d['Player Full Name'] === playerName);
+  if (!hasT && !hasG) throw new Error('Nothing to report for ' + playerName);
+  const total = (hasG ? 2 : 0) + (hasT ? 1 : 0);
+  if (hasG) {
+    const crestB64 = await new Promise(r => rptGetAsset('Logo.png', b => r(b)));
+    prSetProgress(20, 'Building page 1…');
+    const page1 = await prBuildPage1HTML(playerName, crestB64, compareTo);
+    await prRenderPageToPDF(doc, page1.replace('Page 1 / 2', 'Page 1 / ' + total), 0);
+    prSetProgress(60, 'Building page 2…');
+    const page2 = prBuildPage2HTML(playerName, crestB64, compareTo);
+    await prRenderPageToPDF(doc, page2.replace('Page 2 / 2', 'Page 2 / ' + total), 1);
+  }
+  if (hasT) {
+    prSetProgress(80, 'Building the testing page…');
+    const img = await T.pageJpeg(playerName, `Page ${total} / ${total}`);
+    if (hasG) doc.addPage([297,210], 'landscape');
+    doc.addImage(img, 'JPEG', 0, 0, 297, 210);
+  }
   return doc;
 }
+const prFileTag = () => ({ gps: 'GPS_Report', testing: 'Athletic_Testing', both: 'Player_Report' })[prInc];
 
 async function prExportSingle() {
   if (!prState.player) return;
   const btn = document.getElementById('prSingleBtn');
-  btn.disabled = true; btn.textContent = 'Generating…';
+  btn.disabled = true; btn.textContent = 'Generating…'; prBusy = true;
   prSetProgress(10, 'Loading assets…');
   try {
     const doc = await prGeneratePlayerPDF(prState.player, prState.compareTo || null);
     prSetProgress(95, 'Saving PDF…');
-    doc.save(`${prState.player.replace(/\s+/g,'_')}_GPS_Report.pdf`);
+    doc.save(`${prState.player.replace(/\s+/g,'_')}_${prFileTag()}.pdf`);
     prSetProgress(100, 'Done!');
     setTimeout(() => { document.getElementById('prProgress').style.display = 'none'; }, 2000);
   } catch(e) {
     console.error('Player report error:', e);
     prSetProgress(0, 'Error — check console');
   } finally {
-    btn.disabled = false; btn.textContent = 'Export Player';
+    btn.disabled = false; btn.textContent = 'Export Player'; prBusy = false;
   }
 }
 
 async function prExportSquad() {
   const squad = prState.squad;
   if (!squad) { alert('Please select a squad from the left panel first.'); return; }
-  const players = [...new Set(allData
-    .filter(d => d['Squad'] === squad)
-    .map(d => d['Player Full Name']).filter(Boolean))].sort();
+  const players = prPlayersFor(squad);
   if (!players.length) { alert('No players found for ' + squad); return; }
   const btn = document.getElementById('prSquadBtn');
-  btn.disabled = true;
+  btn.disabled = true; prBusy = true;
+  const missed = [];
   const zip = new JSZip();
   for (let i = 0; i < players.length; i++) {
     const name = players[i];
     prSetProgress(Math.round((i / players.length) * 90), `${i+1}/${players.length} — ${name.split(' ')[0]}…`);
     try {
       const doc = await prGeneratePlayerPDF(name);
-      zip.file(`${name.replace(/\s+/g,'_')}_GPS_Report.pdf`, doc.output('arraybuffer'));
-    } catch(e) { console.warn('Skipping', name, e); }
+      zip.file(`${name.replace(/\s+/g,'_')}_${prFileTag()}.pdf`, doc.output('arraybuffer'));
+    } catch(e) { console.warn('Skipping', name, e); missed.push(name); }
   }
   prSetProgress(95, 'Creating ZIP…');
   const blob = await zip.generateAsync({ type: 'blob' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
-  a.href = url; a.download = `SpiritFC_${squad.replace(/\s+/g,'_')}_GPS_Reports.zip`;
+  a.href = url; a.download = `SpiritFC_${squad.replace(/\s+/g,'_')}_${prFileTag().replace('Report','Reports')}.zip`;
   a.click(); URL.revokeObjectURL(url);
   prSetProgress(100, 'Done!');
   setTimeout(() => { document.getElementById('prProgress').style.display = 'none'; }, 2000);
-  btn.disabled = false;
+  btn.disabled = false; prBusy = false;
+  if (missed.length) alert('These players could not be made and are not in the ZIP: ' + missed.join(', '));
 }
 /* ===================== END PLAYER REPORT ===================== */
 /* ============================================================================
@@ -7118,6 +7179,15 @@ if(sessionStorage.getItem('gps_auth')==='1'){
         </div>
         <div id="prPlayerList" style="flex:1;overflow-y:auto;padding:.5rem"></div>
       </div>
+    </div>
+    <div id="prIncRow" style="padding:.75rem 1.5rem;border-top:1px solid var(--border);display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+      <span style="font-size:10px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--mid)">Include</span>
+      <div class="tog-group" id="prInclude">
+        <button class="tog-btn on" data-inc="gps" onclick="prSetInclude('gps')">GPS only</button>
+        <button class="tog-btn" data-inc="testing" onclick="prSetInclude('testing')">Athletic Testing only</button>
+        <button class="tog-btn" data-inc="both" onclick="prSetInclude('both')">Combined</button>
+      </div>
+      <span id="prIncNote" style="font-size:11px;color:var(--mid)"></span>
     </div>
     <div id="prCompareRow" style="display:none;padding:.85rem 1.5rem;border-top:1px solid var(--border);position:relative">
       <div style="font-size:10px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--mid);margin-bottom:.45rem">Compare to (optional, single export only)</div>
