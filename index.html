@@ -795,6 +795,24 @@
     .noUi-tooltip{background:#17171b;}
 
     /* pop-ups: blurred backdrop, solid card */
+    /* Data Check pop-up */
+    #dcModal{position:fixed;inset:0;z-index:2000;display:none;align-items:flex-start;justify-content:center;padding:70px 1rem 1rem;background:rgba(23,23,27,.38);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);}
+    #dcModal.open{display:flex;}
+    #dcModal .rpt-box{max-width:780px;max-height:calc(100vh - 100px);}
+    .dc-sub{font-size:12px;color:#9a9aa1;margin-left:12px;margin-right:auto;}
+    .dc-chk span{display:inline-block;font-size:12px;padding:5px 10px;border-radius:14px;background:#17171b;color:#fff;}
+    .dc-msg{padding:11px 14px;border-radius:8px;font-size:13px;line-height:1.45;background:var(--surf2);border:1px solid var(--border);}
+    .dc-msg.bad{background:#fdecef;border-color:#f1c3cc;}.dc-msg.ok{background:#e9f6ef;border-color:#bfe3cf;}
+    .dc-game{border:1px solid var(--border);border-radius:10px;overflow:hidden;}
+    .dc-gh{display:flex;align-items:baseline;gap:10px;padding:10px 14px;background:var(--surf2);border-bottom:1px solid var(--border);font-size:13.5px;}
+    .dc-gh .d{font-size:12px;color:var(--mid);}.dc-gh .n{margin-left:auto;font-size:12px;font-weight:700;color:var(--red);white-space:nowrap;}
+    .dc-tbl{width:100%;border-collapse:collapse;font-size:13px;}
+    .dc-tbl th{font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--mid);text-align:right;padding:8px 14px;border-bottom:1px solid var(--border);}
+    .dc-tbl td{padding:7px 14px;border-bottom:1px solid var(--borderl);text-align:right;font-variant-numeric:tabular-nums;}
+    .dc-tbl th:first-child,.dc-tbl td:first-child{text-align:left;}.dc-tbl tr:last-child td{border-bottom:0;}
+    .dc-tbl td.fg{font-weight:700;}.dc-tbl td.dim{color:var(--dim);}.dc-tbl td.bad{color:var(--red);font-weight:700;}
+    .dc-fix{font-size:12px;color:var(--mid);padding:10px 14px;background:#fffbe0;border-top:1px solid var(--border);line-height:1.5;}
+    .dc-ft{font-size:11.5px;color:var(--mid);line-height:1.5;}
     #rptModal,#ppModal,#prModal{background:rgba(23,23,27,.38)!important;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);}
     .rpt-box,.pp-modal-box{border-radius:12px;box-shadow:0 24px 60px rgba(0,0,0,.28);}
     .rpt-hdr-title{font-size:20px;letter-spacing:.13em;font-weight:400;}
@@ -850,6 +868,7 @@
   <label class="hdr-season" title="Switch season (loads that season's sheet)"><span>Season</span><select class="season-sel" id="hdrSeasonSel" onchange="setSeason(this.value)" aria-label="Season"></select></label>
   <div class="spill"><div class="dot loading" id="sDot"></div><span id="sTxt">Loading…</span></div>
   <button class="hdr-btn" onclick="loadData()">Refresh</button>
+  <button class="hdr-btn" onclick="openDataCheck()">Data Check</button>
   <button class="hdr-btn" onclick="openPlayerReportModal()">Player Report</button>
   <button class="hdr-btn pri" onclick="openReportModal()">Reports</button>
 </header>
@@ -1488,6 +1507,25 @@
 </div>
 
 <!-- REPORT MODAL -->
+<div id="dcModal" onclick="if(event.target===this)closeDataCheck()">
+  <div class="rpt-box">
+    <div class="rpt-hdr">
+      <span class="rpt-hdr-title">Data Check</span><span class="dc-sub" id="dcSub"></span>
+      <button onclick="closeDataCheck()" style="background:transparent;border:1px solid #333;color:#666;width:26px;height:26px;border-radius:50%;cursor:pointer;font-size:11px">✕</button>
+    </div>
+    <div class="rpt-body">
+      <div class="rpt-field"><div class="rpt-lbl">Squads</div><div class="rpt-ts-list" id="dcTsList"></div></div>
+      <div class="rpt-field"><div class="rpt-lbl">Checks</div><div class="dc-chk"><span>Full Game minutes v halves</span></div></div>
+      <div id="dcOut"></div>
+      <div class="dc-ft">A player is flagged when their Full Game minutes are more than 1 min (60 s) away from their 1st half + 2nd half minutes. Players with no half rows are skipped. Fix the rows in the sheet, then press <b>Refresh data</b> and this list updates.</div>
+    </div>
+    <div class="rpt-footer">
+      <button class="rpt-btn rpt-btn-cancel" onclick="closeDataCheck()">Close</button>
+      <button class="rpt-btn rpt-btn-gen" onclick="loadData()">Refresh data</button>
+    </div>
+  </div>
+</div>
+
 <div id="rptModal" onclick="if(event.target===this)closeReportModal()">
   <div class="rpt-box">
     <div class="rpt-hdr">
@@ -1673,6 +1711,7 @@ Promise.all(APIS.map((url,i)=>fetchWithRetry(url).then(t=>{updateLoBar();return 
   const dates=allData.map(r=>r._date).filter(Boolean);
   if(dates.length){minDate=new Date(Math.min(...dates));maxDate=new Date(Math.max(...dates));if(fromWasDefault)fromEl.value=dateToInput(minDate);if(toWasDefault)toEl.value=dateToInput(maxDate);}
   stamp();
+  if(document.getElementById('dcModal')?.classList.contains('open'))dcDraw();
   if(!isRefresh){
     /* first load: start on the full splits only, so halves and drills are never added on top of the full game / session */
     const have=new Set(allData.map(d=>d["Split Name"]));selSplits=new Set(["Full Game","Full Session"].filter(s=>have.has(s)));
@@ -3715,6 +3754,45 @@ const RPT_COLS={
   result:'Result'
 };
 
+/* ===================== DATA CHECK (Gordon, 19 Dec 2026) =====================
+   Top-bar pop-up that only reports problems in the sheet; Gordon fixes the sheet by hand. No squads ticked when it opens.
+   Check 1: Full Game minutes v 1st + 2nd half minutes, flagged when more than 60 s out. Seen on T02 (15/12/26): Catapult
+   took the 13.5-min half-time crop off the Full Game time of players whose units had stopped recording before half-time. */
+const DC_SPLITS=['Full Game','1st Half','2nd Half'];
+function openDataCheck(){
+  if(!allData.length){alert('Please wait for data to load first.');return;}
+  const sqs=new Set(allData.map(d=>d['Squad']).filter(Boolean));
+  const list=[...new Set(allData.map(d=>d['Team Session']).filter(t=>t&&(sqs.has(t)||isCombinedTs(t))))].sort((a,b)=>squadSortOrder(a)-squadSortOrder(b)||a.localeCompare(b));
+  document.getElementById('dcTsList').innerHTML=list.map(t=>'<label class="rpt-ts-item'+(isCombinedTs(t)?' combo':'')+'"><input type="checkbox" class="dcTsCb" value="'+escA(t)+'" onchange="dcDraw()"><span>'+escA(t)+'</span></label>').join('');
+  document.getElementById('dcSub').textContent=SEASON.label+' season · whole season';
+  document.getElementById('dcModal').classList.add('open');dcDraw();
+}
+function closeDataCheck(){document.getElementById('dcModal').classList.remove('open');}
+function dcMinsIssues(tsSet){
+  const G=new Map(),seen=new Set();
+  allData.forEach(d=>{const id=d['Event ID'],sp=d['Split Name'],n=d['Player Full Name'];
+    if(!id||!n||!tsSet.has(d['Team Session'])||!DC_SPLITS.includes(sp))return;
+    const m=+d['Mins Played']||0,k=id+'|'+n+'|'+sp+'|'+m.toFixed(2)+'|'+(+d['Distance (km)']||0).toFixed(3);if(seen.has(k))return;seen.add(k); /* a row pasted twice counts once */
+    let g=G.get(id);if(!g)G.set(id,g={id,ts:d['Team Session'],date:d._date,P:new Map()});
+    const p=g.P.get(n)||{};p[sp]=(p[sp]||0)+m;g.P.set(n,p);});
+  const out=[];
+  G.forEach(g=>{const rows=[];g.P.forEach((p,n)=>{if(p['Full Game']==null||(p['1st Half']==null&&p['2nd Half']==null))return;
+      const h=(p['1st Half']||0)+(p['2nd Half']||0),diff=p['Full Game']-h;if(Math.abs(diff)>1)rows.push({n,fg:p['Full Game'],a:p['1st Half'],b:p['2nd Half'],h,diff});});
+    if(rows.length)out.push({...g,rows:rows.sort((x,y)=>Math.abs(y.diff)-Math.abs(x.diff))});});
+  return out.sort((x,y)=>(y.date||0)-(x.date||0));
+}
+function dcDraw(){
+  const box=document.getElementById('dcOut');if(!box)return;
+  const ts=new Set([...document.querySelectorAll('.dcTsCb:checked')].map(c=>c.value));
+  if(!ts.size){box.innerHTML='<div class="dc-msg">Tick one or more squads to check their games.</div>';return;}
+  const L=dcMinsIssues(ts),n=L.reduce((a,g)=>a+g.rows.length,0),f=v=>v==null?'—':v.toFixed(2);
+  if(!n){box.innerHTML='<div class="dc-msg ok">✓ <b>All games check out.</b> Full Game minutes match the halves for every player in these squads.</div>';return;}
+  box.innerHTML='<div class="dc-msg bad">⚠ <b>'+n+' player'+(n>1?'s':'')+' in '+L.length+' game'+(L.length>1?'s':'')+'</b> have Full Game minutes that don\'t match their halves. Work rate and other per-minute numbers will be off for them until it\'s fixed.</div>'
+   +L.map(g=>'<div class="dc-game" style="margin-top:12px"><div class="dc-gh"><b>'+escA(g.id)+'</b><span class="d">'+(g.date?fmtDate(g.date)+' · ':'')+escA(g.ts)+'</span><span class="n">'+g.rows.length+' player'+(g.rows.length>1?'s':'')+'</span></div>'
+     +'<table class="dc-tbl"><tr><th>Player</th><th>Full Game</th><th>1st Half</th><th>2nd Half</th><th>Halves total</th><th>Out by</th></tr>'
+     +g.rows.map(x=>'<tr><td><b>'+escA(x.n)+'</b></td><td class="fg">'+f(x.fg)+'</td><td class="'+(x.a==null?'dim':'')+'">'+f(x.a)+'</td><td class="'+(x.b==null?'dim':'')+'">'+f(x.b)+'</td><td>'+f(x.h)+'</td><td class="bad">'+(x.diff>0?'+':'−')+Math.abs(x.diff).toFixed(1)+' min</td></tr>').join('')
+     +'</table><div class="dc-fix"><b>To fix:</b> in each player\'s <b>Full Game</b> row, set Mins Played to the halves total and copy the per-minute columns (Work Rate, HSR/Min, Sprint/Min, Acc/Dec per min) from their half row.</div></div>').join('');
+}
 function openReportModal(){
   if(!allData.length){alert('Please wait for data to load first.');return;}
   document.getElementById('rptModal').classList.add('open');
